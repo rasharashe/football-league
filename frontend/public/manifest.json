@@ -1,0 +1,18 @@
+{
+  "name": "Focus Football League",
+  "short_name": "Focus League",
+  "description": "Focus Club local football tournament live scores, point table, teams, and fixtures.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#050d18",
+  "theme_color": "#097379",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/focus-logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

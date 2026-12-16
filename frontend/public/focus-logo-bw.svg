@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 260" fill="none">
+  <defs>
+    <path id="focusArcBw" d="M 55 186 Q 120 212 185 186" />
+    <path id="kaithakkundArcBw" d="M 45 204 Q 120 236 195 204" />
+  </defs>
+
+  <path d="M120 12 L218 46 V126 C218 186 176 232 120 250 C64 232 22 186 22 126 V46 L120 12 Z"
+        fill="#ffffff" stroke="#111827" stroke-width="3"/>
+  <path d="M120 22 L208 52.5 V125 C208 179.5 170 221.5 120 238.5 C70 221.5 32 179.5 32 125 V52.5 L120 22 Z"
+        stroke="#111827" stroke-width="4" fill="none"/>
+
+  <!-- Three Stars -->
+  <polygon points="120,38 123,46 131,46 125,51 127,59 120,54 113,59 115,51 109,46 117,46" fill="#111827"/>
+  <polygon points="97,46 99,51 104,51 100,54.5 101.5,59.5 97,56.5 92.5,59.5 94,54.5 90,51 95,51" fill="#111827"/>
+  <polygon points="143,46 145,51 150,51 146,54.5 147.5,59.5 143,56.5 138.5,59.5 140,54.5 136,51 141,51" fill="#111827"/>
+
+  <!-- Left Laurel Wreath -->
+  <g fill="#111827">
+    <path d="M98 178 C68 164 50 138 50 106 C50 88 57 72 68 61 C62 76 60 93 63 111 C67 137 80 158 102 173 Z"/>
+    <ellipse cx="52" cy="128" rx="9" ry="4.2" transform="rotate(-35 52 128)"/>
+    <ellipse cx="50" cy="110" rx="9" ry="4.2" transform="rotate(-20 50 110)"/>
+    <ellipse cx="53" cy="92" rx="8.5" ry="4" transform="rotate(0 53 92)"/>
+    <ellipse cx="60" cy="76" rx="8" ry="3.8" transform="rotate(20 60 76)"/>
+    <ellipse cx="59" cy="144" rx="9" ry="4.2" transform="rotate(-50 59 144)"/>
+    <ellipse cx="71" cy="158" rx="9" ry="4.2" transform="rotate(-62 71 158)"/>
+    <ellipse cx="86" cy="170" rx="8.5" ry="4" transform="rotate(-74 86 170)"/>
+  </g>
+
+  <!-- Right Laurel Wreath -->
+  <g fill="#111827">
+    <path d="M142 178 C172 164 190 138 190 106 C190 88 183 72 172 61 C178 76 180 93 177 111 C173 137 160 158 138 173 Z"/>
+    <ellipse cx="188" cy="128" rx="9" ry="4.2" transform="rotate(35 188 128)"/>
+    <ellipse cx="190" cy="110" rx="9" ry="4.2" transform="rotate(20 190 110)"/>
+    <ellipse cx="187" cy="92" rx="8.5" ry="4" transform="rotate(0 187 92)"/>
+    <ellipse cx="180" cy="76" rx="8" ry="3.8" transform="rotate(-20 180 76)"/>
+    <ellipse cx="181" cy="144" rx="9" ry="4.2" transform="rotate(50 181 144)"/>
+    <ellipse cx="169" cy="158" rx="9" ry="4.2" transform="rotate(62 169 158)"/>
+    <ellipse cx="154" cy="170" rx="8.5" ry="4" transform="rotate(74 154 170)"/>
+  </g>
+
+  <!-- FK Monogram -->
+  <g fill="#111827">
+    <rect x="93" y="68" width="14" height="36" rx="2"/>
+    <rect x="93" y="68" width="42" height="13" rx="2"/>
+    <rect x="81" y="109" width="38" height="12" rx="2"/>
+    <rect x="93" y="124" width="14" height="24" rx="2"/>
+    <polygon points="114,115 142,84 159,84 126,121"/>
+    <polygon points="116,115 160,148 142,148 112,123"/>
+  </g>
+
+  <text fill="#111827" font-family="Arial, Helvetica, sans-serif" font-weight="800" font-size="18" letter-spacing="1.5">
+    <textPath href="#focusArcBw" startOffset="50%" text-anchor="middle">FOCUS</textPath>
+  </text>
+  <text fill="#111827" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="13.5" letter-spacing="1.2">
+    <textPath href="#kaithakkundArcBw" startOffset="50%" text-anchor="middle">KAITHAKKUND</textPath>
+  </text>
+</svg>

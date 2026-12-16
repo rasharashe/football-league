@@ -1,0 +1,381 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { ArrowLeft, CheckCircle2, Plus, Trash2, X } from 'lucide-react';
+import { api } from '../../api';
+import { useLeague } from '../../context/LeagueContext';
+import { TeamCrest } from '../../components/ClubCrest';
+import { StatusBadge } from '../../components/StatusBadge';
+
+const PHASES = [
+  { key: 'SCHEDULED', label: 'Scheduled' },
+  { key: 'FIRST_HALF', label: '1st Half' },
+  { key: 'HALF_TIME', label: 'Half Time' },
+  { key: 'SECOND_HALF', label: '2nd Half' },
+  { key: 'FULL_TIME', label: 'Full Time' },
+];
+
+export function LiveMatchConsolePage() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const { adminUser, authChecked, triggerRefresh } = useLeague();
+
+  const [match, setMatch] = useState(null);
+  const [homeTeamFull, setHomeTeamFull] = useState(null);
+  const [awayTeamFull, setAwayTeamFull] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  // Modal state for adding Goal / Card
+  const [modal, setModal] = useState(null); // { team, eventType: 'GOAL'|'YELLOW_CARD'|'RED_CARD' }
+  const [selectedPlayerId, setSelectedPlayerId] = useState('');
+  const [minuteInput, setMinuteInput] = useState('');
+  const [isOwnGoal, setIsOwnGoal] = useState(false);
+
+  useEffect(() => {
+    if (authChecked && !adminUser) {
+      navigate('/admin/login', { replace: true });
+    }
+  }, [authChecked, adminUser, navigate]);
+
+  const loadData = useCallback(async () => {
+    try {
+      const m = await api.get(`/api/v1/matches/${id}`);
+      setMatch(m);
+      const [ht, at] = await Promise.all([
+        api.get(`/api/v1/teams/${m.home_team.id}`),
+        api.get(`/api/v1/teams/${m.away_team.id}`),
+      ]);
+      setHomeTeamFull(ht);
+      setAwayTeamFull(at);
+      setError('');
+    } catch (e) {
+      setError(e.message || 'Failed to load match');
+    } finally {
+      setLoading(false);
+    }
+  }, [id]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  async function handlePhaseChange(phaseKey) {
+    setBusy(true);
+    try {
+      const updated = await api.patch(`/api/v1/admin/matches/${id}/phase`, { status: phaseKey });
+      setMatch(updated);
+      triggerRefresh();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function openEventModal(side, eventType) {
+    const team = side === 'home' ? homeTeamFull : awayTeamFull;
+    setModal({ team, eventType });
+    setSelectedPlayerId(team?.players?.[0]?.id ? String(team.players[0].id) : '');
+    setMinuteInput('');
+    setIsOwnGoal(false);
+  }
+
+  async function submitEvent(e) {
+    e.preventDefault();
+    if (!modal) return;
+    setBusy(true);
+    setError('');
+    try {
+      const finalType =
+        modal.eventType === 'GOAL' && isOwnGoal ? 'OWN_GOAL' : modal.eventType;
+      const updated = await api.post(`/api/v1/admin/matches/${id}/events`, {
+        team_id: modal.team.id,
+        player_id: selectedPlayerId ? Number(selectedPlayerId) : null,
+        event_type: finalType,
+        minute: minuteInput ? Number(minuteInput) : null,
+      });
+      setMatch(updated);
+      setModal(null);
+      triggerRefresh();
+    } catch (err) {
+      setError(err.message || 'Failed to record event');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleUndoEvent(eventId) {
+    setBusy(true);
+    try {
+      const updated = await api.delete(`/api/v1/admin/events/${eventId}`);
+      setMatch(updated);
+      triggerRefresh();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (loading || !match) {
+    return <div className="p-8 text-center text-sm text-slate-400">Loading pitch-side console...</div>;
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="flex items-center justify-between">
+        <Link to="/admin" className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 hover:text-white">
+          <ArrowLeft className="h-4 w-4" /> Back to Admin
+        </Link>
+        <Link to={`/matches/${match.id}`} className="text-xs font-semibold text-emerald-400 hover:text-emerald-300">
+          View Public Match Page →
+        </Link>
+      </div>
+
+      {error && (
+        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-300">
+          {error}
+        </div>
+      )}
+
+      {/* Scoreboard & Phase Stepper */}
+      <section className="rounded-2xl border border-slate-800 bg-slate-900 p-4 sm:p-5 space-y-5">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-bold uppercase tracking-wider text-emerald-400">
+            Pitch-Side Live Console • MD {match.matchday}
+          </span>
+          <StatusBadge status={match.status} kickoffAt={match.kickoff_at} />
+        </div>
+
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+          <div className="flex flex-col items-center text-center gap-1.5">
+            <TeamCrest team={match.home_team} size="md" />
+            <span className="font-bold text-sm text-white">{match.home_team.name}</span>
+          </div>
+          <div className="px-4 py-2 rounded-2xl bg-slate-950 ring-1 ring-slate-800 score-num text-3xl sm:text-4xl font-black text-white">
+            {match.home_score} - {match.away_score}
+          </div>
+          <div className="flex flex-col items-center text-center gap-1.5">
+            <TeamCrest team={match.away_team} size="md" />
+            <span className="font-bold text-sm text-white">{match.away_team.name}</span>
+          </div>
+        </div>
+
+        {/* Match Half Controls */}
+        <div className="space-y-2">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            Match Half / Status Controls
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+            {PHASES.map((ph) => {
+              const active = match.status === ph.key;
+              return (
+                <button
+                  key={ph.key}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => handlePhaseChange(ph.key)}
+                  className={`rounded-xl px-3 py-2.5 text-xs font-bold transition flex items-center justify-center gap-1.5 ${
+                    active
+                      ? 'bg-emerald-500 text-slate-950 shadow-lg shadow-emerald-500/20'
+                      : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                  }`}
+                >
+                  {active && <CheckCircle2 className="h-3.5 w-3.5" />}
+                  {ph.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Quick Team Event Buttons */}
+        <div className="grid sm:grid-cols-2 gap-4 pt-2 border-t border-slate-800">
+          {[
+            { side: 'home', team: match.home_team },
+            { side: 'away', team: match.away_team },
+          ].map(({ side, team }) => (
+            <div key={side} className="rounded-xl bg-slate-950/70 border border-slate-800 p-3.5 space-y-2.5">
+              <div className="text-xs font-bold text-white flex items-center gap-2">
+                <TeamCrest team={team} size="xs" />
+                {team.name}
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => openEventModal(side, 'GOAL')}
+                  className="rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 py-2.5 px-2 text-xs font-bold text-emerald-300 flex items-center justify-center gap-1"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Goal
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => openEventModal(side, 'YELLOW_CARD')}
+                  className="rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 py-2.5 px-2 text-xs font-bold text-amber-300 flex items-center justify-center gap-1"
+                >
+                  🟨 Yellow
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => openEventModal(side, 'RED_CARD')}
+                  className="rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 py-2.5 px-2 text-xs font-bold text-rose-300 flex items-center justify-center gap-1"
+                >
+                  🟥 Red
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Match Events Log with Undo */}
+      <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4 sm:p-5 space-y-3">
+        <h3 className="text-xs font-bold uppercase tracking-widest text-slate-300">
+          Recorded Goals &amp; Cards ({match.events.length})
+        </h3>
+        {match.events.length === 0 ? (
+          <p className="text-xs text-slate-400 py-4 text-center">No events recorded yet.</p>
+        ) : (
+          <div className="space-y-2">
+            {[...match.events].reverse().map((ev) => (
+              <div
+                key={ev.id}
+                className="flex items-center justify-between gap-3 rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-xs"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span>
+                    {ev.event_type === 'GOAL'
+                      ? '⚽'
+                      : ev.event_type === 'OWN_GOAL'
+                      ? 'OG'
+                      : ev.event_type === 'YELLOW_CARD'
+                      ? '🟨'
+                      : '🟥'}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="font-semibold text-white truncate">
+                      {ev.player_name || 'Unknown Player'} ({ev.team_short_name})
+                    </div>
+                    <div className="text-[11px] text-slate-400">
+                      {ev.half === 'SECOND_HALF' ? '2nd Half' : '1st Half'}
+                      {ev.minute ? ` • ${ev.minute}'` : ''}
+                      {ev.event_type === 'OWN_GOAL' ? ' • Own Goal (counts for opponent)' : ''}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => handleUndoEvent(ev.id)}
+                  className="inline-flex items-center gap-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 px-2.5 py-1.5 text-[11px] font-semibold text-rose-300 shrink-0"
+                  title="Undo event"
+                >
+                  <Trash2 className="h-3.5 w-3.5" /> Undo
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Event Modal */}
+      {modal && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-900 p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-white">
+                {modal.eventType === 'GOAL'
+                  ? '⚽ Record Goal'
+                  : modal.eventType === 'YELLOW_CARD'
+                  ? '🟨 Record Yellow Card'
+                  : '🟥 Record Red Card'}{' '}
+                — {modal.team.short_name}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setModal(null)}
+                className="text-slate-400 hover:text-white"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={submitEvent} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  Select Player
+                </label>
+                {modal.team.players?.length > 0 ? (
+                  <select
+                    value={selectedPlayerId}
+                    onChange={(e) => setSelectedPlayerId(e.target.value)}
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white focus:border-emerald-500 focus:outline-none"
+                  >
+                    {modal.team.players.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.jersey_number ? `#${p.jersey_number} ` : ''}
+                        {p.name} ({p.position})
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <p className="text-xs text-amber-300">
+                    No players in squad yet — event will be recorded for team.
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  Match Minute (optional)
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  max="120"
+                  value={minuteInput}
+                  onChange={(e) => setMinuteInput(e.target.value)}
+                  placeholder="e.g. 24"
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white focus:border-emerald-500 focus:outline-none"
+                />
+              </div>
+
+              {modal.eventType === 'GOAL' && (
+                <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isOwnGoal}
+                    onChange={(e) => setIsOwnGoal(e.target.checked)}
+                    className="rounded border-slate-700 bg-slate-950 text-emerald-500"
+                  />
+                  Own Goal (adds 1 goal to opponent&apos;s score)
+                </label>
+              )}
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setModal(null)}
+                  className="rounded-xl bg-slate-800 px-4 py-2.5 text-xs font-semibold text-slate-300"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="rounded-xl bg-emerald-500 hover:bg-emerald-400 px-5 py-2.5 text-xs font-bold text-slate-950"
+                >
+                  {busy ? 'Saving...' : 'Save Event'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
