@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { LeagueProvider } from './context/LeagueContext';
 import { Layout } from './components/Layout';
 import { HomePage } from './pages/HomePage';
+import { FixturesPage } from './pages/FixturesPage';
 import { MatchDetailPage } from './pages/MatchDetailPage';
 import { StandingsPage } from './pages/StandingsPage';
 import { TeamsPage } from './pages/TeamsPage';
@@ -16,6 +17,7 @@ export default function App() {
         <Layout>
           <Routes>
             <Route path="/" element={<HomePage />} />
+            <Route path="/fixtures" element={<FixturesPage />} />
             <Route path="/matches/:id" element={<MatchDetailPage />} />
             <Route path="/standings" element={<StandingsPage />} />
             <Route path="/teams" element={<TeamsPage />} />
