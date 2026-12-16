@@ -45,6 +45,7 @@ class Team(Base):
     manager_phone = Column(String(40), nullable=True)
     logo_url = Column(String(500), nullable=True)
     primary_color = Column(String(20), nullable=False, default="#10b981")
+    group_name = Column(String(40), nullable=False, default="Group A")
     created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
 
     season = relationship("Season", back_populates="teams")
@@ -73,6 +74,7 @@ class Match(Base):
     home_team_id = Column(Integer, ForeignKey("teams.id", ondelete="CASCADE"), nullable=False)
     away_team_id = Column(Integer, ForeignKey("teams.id", ondelete="CASCADE"), nullable=False)
     matchday = Column(Integer, nullable=False, default=1)
+    stage = Column(String(30), nullable=False, default="GROUP")  # GROUP | SEMI_FINAL | FINAL
     venue = Column(String(150), nullable=False, default="Focus Club Ground")
     kickoff_at = Column(DateTime(timezone=True), nullable=False, default=utc_now)
     # SCHEDULED | FIRST_HALF | HALF_TIME | SECOND_HALF | FULL_TIME

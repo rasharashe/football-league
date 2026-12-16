@@ -53,9 +53,14 @@ export function TeamsPage() {
         <section className="rounded-2xl border border-slate-800 bg-slate-900/90 p-5 flex items-center gap-4">
           <TeamCrest team={selectedTeam} size="lg" />
           <div>
-            <h2 className="text-xl font-extrabold text-white">{selectedTeam.name}</h2>
+            <div className="flex items-center gap-2">
+              <h2 className="text-xl font-extrabold text-white">{selectedTeam.name}</h2>
+              <span className="rounded-lg bg-[#097379]/30 px-2 py-0.5 text-[11px] font-bold text-teal-200 ring-1 ring-teal-500/30">
+                {selectedTeam.group_name || 'Group A'}
+              </span>
+            </div>
             <p className="text-xs text-slate-300 mt-1 flex items-center gap-1.5">
-              <UserCheck className="h-3.5 w-3.5 text-emerald-400" />
+              <UserCheck className="h-3.5 w-3.5 text-teal-400" />
               Manager: <span className="font-semibold">{selectedTeam.manager_name || 'TBA'}</span>
             </p>
             <p className="text-[11px] text-slate-400 mt-0.5">
@@ -96,7 +101,7 @@ export function TeamsPage() {
                         {p.position}
                       </span>
                     </td>
-                    <td className="py-2.5 px-2 text-center font-bold text-emerald-400 score-num">
+                    <td className="py-2.5 px-2 text-center font-bold text-teal-300 score-num">
                       {p.goals}
                     </td>
                     <td className="py-2.5 px-2 text-center text-amber-400 score-num">
@@ -115,11 +120,13 @@ export function TeamsPage() {
     );
   }
 
+  const groupNames = Array.from(new Set(teams.map((t) => t.group_name || 'Group A'))).sort();
+
   return (
     <div className="space-y-5">
       <div>
         <h2 className="text-xl font-extrabold text-white flex items-center gap-2">
-          <Users className="h-5 w-5 text-emerald-400" />
+          <Users className="h-5 w-5 text-teal-400" />
           {selectedSeason?.name || 'Season 5'} Teams
         </h2>
         <p className="text-xs text-slate-400 mt-0.5">
@@ -132,30 +139,42 @@ export function TeamsPage() {
           No teams added to this season yet.
         </div>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2">
-          {teams.map((team) => (
-            <Link
-              key={team.id}
-              to={`/teams/${team.id}`}
-              className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 flex items-center justify-between gap-3 hover:border-emerald-500/40 transition"
-            >
-              <div className="flex items-center gap-3.5 min-w-0">
-                <TeamCrest team={team} size="md" />
-                <div className="min-w-0">
-                  <div className="font-bold text-base text-white truncate">{team.name}</div>
-                  <div className="text-xs text-slate-400 truncate">
-                    Manager: {team.manager_name || 'TBA'}
-                  </div>
+        <div className="space-y-6">
+          {groupNames.map((gName) => {
+            const groupTeams = teams.filter((t) => (t.group_name || 'Group A') === gName);
+            return (
+              <section key={gName} className="space-y-3">
+                <h3 className="text-xs font-extrabold uppercase tracking-widest text-teal-300 px-1">
+                  {gName} ({groupTeams.length} Teams)
+                </h3>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {groupTeams.map((team) => (
+                    <Link
+                      key={team.id}
+                      to={`/teams/${team.id}`}
+                      className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 flex items-center justify-between gap-3 hover:border-teal-400/50 transition"
+                    >
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <TeamCrest team={team} size="md" />
+                        <div className="min-w-0">
+                          <div className="font-bold text-base text-white truncate">{team.name}</div>
+                          <div className="text-xs text-slate-400 truncate">
+                            Manager: {team.manager_name || 'TBA'}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <span className="inline-flex items-center gap-1 rounded-xl bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-200">
+                          <Shield className="h-3 w-3 text-teal-400" />
+                          {team.players?.length || 0} Players
+                        </span>
+                      </div>
+                    </Link>
+                  ))}
                 </div>
-              </div>
-              <div className="text-right shrink-0">
-                <span className="inline-flex items-center gap-1 rounded-xl bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-200">
-                  <Shield className="h-3 w-3 text-emerald-400" />
-                  {team.players?.length || 0} Players
-                </span>
-              </div>
-            </Link>
-          ))}
+              </section>
+            );
+          })}
         </div>
       )}
     </div>

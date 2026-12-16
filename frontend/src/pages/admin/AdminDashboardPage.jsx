@@ -48,7 +48,8 @@ export function AdminDashboardPage() {
     short_name: '',
     manager_name: '',
     manager_phone: '',
-    primary_color: '#10b981',
+    primary_color: '#097379',
+    group_name: 'Group A',
     logo_url: '',
   });
   const [expandedTeamId, setExpandedTeamId] = useState(null);
@@ -58,6 +59,7 @@ export function AdminDashboardPage() {
     home_team_id: '',
     away_team_id: '',
     matchday: 1,
+    stage: 'GROUP',
     venue: 'Focus Club Turf',
     kickoff_at: new Date().toISOString().slice(0, 16),
   });
@@ -140,12 +142,35 @@ export function AdminDashboardPage() {
         short_name: '',
         manager_name: '',
         manager_phone: '',
-        primary_color: '#10b981',
+        primary_color: '#097379',
+        group_name: 'Group A',
         logo_url: '',
       });
       await loadAdminData();
       triggerRefresh();
       notify('Team created');
+    } catch (err) {
+      setErrorMsg(err.message);
+    }
+  }
+
+  async function handleUpdateTeamGroup(teamId, groupName) {
+    try {
+      await api.patch(`/api/v1/admin/teams/${teamId}`, { group_name: groupName });
+      await loadAdminData();
+      triggerRefresh();
+      notify(`Moved team to ${groupName}`);
+    } catch (err) {
+      setErrorMsg(err.message);
+    }
+  }
+
+  async function handleGenerateSemiFinals() {
+    try {
+      await api.post(`/api/v1/admin/seasons/${selectedSeasonId}/generate-semifinals`, {});
+      await loadAdminData();
+      triggerRefresh();
+      notify('Semi-Finals generated (Group A #1 vs Group B #2, Group B #1 vs Group A #2)');
     } catch (err) {
       setErrorMsg(err.message);
     }
@@ -198,6 +223,7 @@ export function AdminDashboardPage() {
         home_team_id: Number(newMatch.home_team_id),
         away_team_id: Number(newMatch.away_team_id),
         matchday: Number(newMatch.matchday),
+        stage: newMatch.stage,
         venue: newMatch.venue,
         kickoff_at: new Date(newMatch.kickoff_at).toISOString(),
       });
@@ -425,7 +451,7 @@ export function AdminDashboardPage() {
             <h3 className="text-xs font-bold uppercase tracking-widest text-emerald-400">
               Schedule New Match
             </h3>
-            <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <div className="grid sm:grid-cols-2 lg:grid-cols-6 gap-3">
               <select
                 required
                 value={newMatch.home_team_id}
@@ -435,7 +461,7 @@ export function AdminDashboardPage() {
                 <option value="">Home Team...</option>
                 {teams.map((t) => (
                   <option key={t.id} value={t.id}>
-                    {t.name}
+                    {t.name} ({t.group_name})
                   </option>
                 ))}
               </select>
@@ -448,9 +474,18 @@ export function AdminDashboardPage() {
                 <option value="">Away Team...</option>
                 {teams.map((t) => (
                   <option key={t.id} value={t.id}>
-                    {t.name}
+                    {t.name} ({t.group_name})
                   </option>
                 ))}
+              </select>
+              <select
+                value={newMatch.stage}
+                onChange={(e) => setNewMatch({ ...newMatch, stage: e.target.value })}
+                className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              >
+                <option value="GROUP">Group Stage</option>
+                <option value="SEMI_FINAL">Semi-Final</option>
+                <option value="FINAL">Final</option>
               </select>
               <input
                 type="datetime-local"
@@ -472,18 +507,34 @@ export function AdminDashboardPage() {
                   min="1"
                   value={newMatch.matchday}
                   onChange={(e) => setNewMatch({ ...newMatch, matchday: e.target.value })}
-                  className="w-20 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+                  className="w-16 rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white"
                   title="Matchday"
                 />
                 <button
                   type="submit"
                   className="flex-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 px-3 py-2 text-xs font-bold text-slate-950"
                 >
-                  + Add Match
+                  + Add
                 </button>
               </div>
             </div>
           </form>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#097379]/40 bg-[#082038]/60 p-4">
+            <div>
+              <div className="text-xs font-bold text-teal-300">Knockout Stage Shortcut</div>
+              <div className="text-[11px] text-slate-300">
+                Auto-pair Group A #1 vs Group B #2 and Group B #1 vs Group A #2 into Semi-Finals.
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleGenerateSemiFinals}
+              className="rounded-xl bg-teal-400 hover:bg-teal-300 px-3.5 py-2 text-xs font-bold text-[#082038]"
+            >
+              Generate Semi-Finals
+            </button>
+          </div>
 
           <div className="space-y-3">
             <h3 className="text-xs font-bold uppercase tracking-widest text-slate-300">
@@ -591,6 +642,16 @@ export function AdminDashboardPage() {
                 placeholder="Manager Phone (Admin only)"
                 className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
               />
+              <select
+                value={newTeam.group_name}
+                onChange={(e) => setNewTeam({ ...newTeam, group_name: e.target.value })}
+                className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              >
+                <option value="Group A">Group A</option>
+                <option value="Group B">Group B</option>
+                <option value="Group C">Group C</option>
+                <option value="Group D">Group D</option>
+              </select>
               <div className="flex items-center gap-2">
                 <label className="text-xs text-slate-400">Color:</label>
                 <input
@@ -643,6 +704,16 @@ export function AdminDashboardPage() {
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
+                      <select
+                        value={team.group_name || 'Group A'}
+                        onChange={(e) => handleUpdateTeamGroup(team.id, e.target.value)}
+                        className="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs font-semibold text-teal-300"
+                      >
+                        <option value="Group A">Group A</option>
+                        <option value="Group B">Group B</option>
+                        <option value="Group C">Group C</option>
+                        <option value="Group D">Group D</option>
+                      </select>
                       <button
                         type="button"
                         onClick={() => setExpandedTeamId(expanded ? null : team.id)}

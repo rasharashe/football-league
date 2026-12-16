@@ -8,7 +8,6 @@ from .models import AdminUser, Match, MatchEvent, Player, Season, Sponsor, Team
 
 
 def seed_initial_data(db: Session) -> None:
-    # Ensure default admin user exists
     admin = db.query(AdminUser).filter(AdminUser.username == DEFAULT_ADMIN_USERNAME).first()
     if not admin:
         admin = AdminUser(
@@ -19,7 +18,6 @@ def seed_initial_data(db: Session) -> None:
         db.add(admin)
         db.flush()
 
-    # Only seed league data if no seasons exist yet
     if db.query(Season).count() > 0:
         db.commit()
         return
@@ -34,13 +32,16 @@ def seed_initial_data(db: Session) -> None:
     db.add(season5)
     db.flush()
 
+    # Season 5: 6 teams split into Group A (3 teams) and Group B (3 teams)
     teams_spec = [
+        # Group A
         {
             "name": "Focus Strikers FC",
             "short_name": "FSF",
+            "group_name": "Group A",
             "manager_name": "Rashid K",
             "manager_phone": "+91 98765 11001",
-            "primary_color": "#10b981",
+            "primary_color": "#097379",
             "players": [
                 ("Arjun Menon", 1, "GK"),
                 ("Faisal Ali", 4, "DEF"),
@@ -53,6 +54,7 @@ def seed_initial_data(db: Session) -> None:
         {
             "name": "Malabar United",
             "short_name": "MAL",
+            "group_name": "Group A",
             "manager_name": "Shameer M",
             "manager_phone": "+91 98765 11002",
             "primary_color": "#3b82f6",
@@ -66,8 +68,25 @@ def seed_initial_data(db: Session) -> None:
             ],
         },
         {
+            "name": "Kaithakkund Warriors",
+            "short_name": "KWR",
+            "group_name": "Group A",
+            "manager_name": "Naufal P",
+            "manager_phone": "+91 98765 11005",
+            "primary_color": "#8b5cf6",
+            "players": [
+                ("Sanoop K", 1, "GK"),
+                ("Irshad M", 2, "DEF"),
+                ("Ashik V", 8, "MID"),
+                ("Shibin T", 9, "FWD"),
+                ("Ramees P", 11, "FWD"),
+            ],
+        },
+        # Group B
+        {
             "name": "Green Valley Rovers",
             "short_name": "GVR",
+            "group_name": "Group B",
             "manager_name": "Haris Babu",
             "manager_phone": "+91 98765 11003",
             "primary_color": "#22c55e",
@@ -83,6 +102,7 @@ def seed_initial_data(db: Session) -> None:
         {
             "name": "Coastal Eagles",
             "short_name": "CEG",
+            "group_name": "Group B",
             "manager_name": "Sajith Kumar",
             "manager_phone": "+91 98765 11004",
             "primary_color": "#f59e0b",
@@ -95,6 +115,21 @@ def seed_initial_data(db: Session) -> None:
                 ("Bilal S", 5, "DEF"),
             ],
         },
+        {
+            "name": "Town Blazers FC",
+            "short_name": "TBF",
+            "group_name": "Group B",
+            "manager_name": "Jaseem V",
+            "manager_phone": "+91 98765 11006",
+            "primary_color": "#ec4899",
+            "players": [
+                ("Hisham A", 1, "GK"),
+                ("Sreeraj M", 5, "DEF"),
+                ("Muhsin K", 7, "MID"),
+                ("Ziyad N", 9, "FWD"),
+                ("Vineeth R", 12, "FWD"),
+            ],
+        },
     ]
 
     created_teams = []
@@ -103,6 +138,7 @@ def seed_initial_data(db: Session) -> None:
             season_id=season5.id,
             name=spec["name"],
             short_name=spec["short_name"],
+            group_name=spec["group_name"],
             manager_name=spec["manager_name"],
             manager_phone=spec["manager_phone"],
             primary_color=spec["primary_color"],
@@ -119,35 +155,39 @@ def seed_initial_data(db: Session) -> None:
 
     now = datetime.now(timezone.utc)
 
-    # Match 1: Completed earlier today (Focus Strikers 2 - 1 Malabar United)
+    # Match 1 (Group A): Completed earlier today (Focus Strikers 3 - 2 Malabar United)
     m1 = Match(
         season_id=season5.id,
         home_team_id=created_teams[0][0].id,
         away_team_id=created_teams[1][0].id,
         matchday=1,
+        stage="GROUP",
         venue="Focus Club Turf",
-        kickoff_at=now - timedelta(hours=3),
+        kickoff_at=now - timedelta(hours=2),
         status="FULL_TIME",
     )
     db.add(m1)
     db.flush()
     db.add_all(
         [
-            MatchEvent(match_id=m1.id, team_id=created_teams[0][0].id, player_id=created_teams[0][1][4].id, event_type="GOAL", half="FIRST_HALF", minute=18),
-            MatchEvent(match_id=m1.id, team_id=created_teams[1][0].id, player_id=created_teams[1][1][3].id, event_type="GOAL", half="FIRST_HALF", minute=34),
-            MatchEvent(match_id=m1.id, team_id=created_teams[1][0].id, player_id=created_teams[1][1][1].id, event_type="YELLOW_CARD", half="SECOND_HALF", minute=52),
-            MatchEvent(match_id=m1.id, team_id=created_teams[0][0].id, player_id=created_teams[0][1][3].id, event_type="GOAL", half="SECOND_HALF", minute=67),
+            MatchEvent(match_id=m1.id, team_id=created_teams[0][0].id, player_id=created_teams[0][1][4].id, event_type="GOAL", half="FIRST_HALF", minute=12),
+            MatchEvent(match_id=m1.id, team_id=created_teams[1][0].id, player_id=created_teams[1][1][3].id, event_type="GOAL", half="FIRST_HALF", minute=22),
+            MatchEvent(match_id=m1.id, team_id=created_teams[0][0].id, player_id=created_teams[0][1][3].id, event_type="GOAL", half="FIRST_HALF", minute=29),
+            MatchEvent(match_id=m1.id, team_id=created_teams[1][0].id, player_id=created_teams[1][1][1].id, event_type="YELLOW_CARD", half="SECOND_HALF", minute=41),
+            MatchEvent(match_id=m1.id, team_id=created_teams[1][0].id, player_id=created_teams[1][1][4].id, event_type="GOAL", half="SECOND_HALF", minute=53),
+            MatchEvent(match_id=m1.id, team_id=created_teams[0][0].id, player_id=created_teams[0][1][5].id, event_type="GOAL", half="SECOND_HALF", minute=64),
         ]
     )
     db.flush()
     recalculate_match_score(db, m1)
 
-    # Match 2: LIVE right now in 2nd Half (Green Valley Rovers 1 - 1 Coastal Eagles)
+    # Match 2 (Group B): LIVE right now in 2nd Half (Green Valley Rovers 1 - 1 Coastal Eagles)
     m2 = Match(
         season_id=season5.id,
-        home_team_id=created_teams[2][0].id,
-        away_team_id=created_teams[3][0].id,
+        home_team_id=created_teams[3][0].id,
+        away_team_id=created_teams[4][0].id,
         matchday=1,
+        stage="GROUP",
         venue="Focus Club Turf",
         kickoff_at=now - timedelta(minutes=55),
         status="SECOND_HALF",
@@ -157,25 +197,37 @@ def seed_initial_data(db: Session) -> None:
     db.flush()
     db.add_all(
         [
-            MatchEvent(match_id=m2.id, team_id=created_teams[2][0].id, player_id=created_teams[2][1][3].id, event_type="GOAL", half="FIRST_HALF", minute=14),
-            MatchEvent(match_id=m2.id, team_id=created_teams[2][0].id, player_id=created_teams[2][1][1].id, event_type="YELLOW_CARD", half="FIRST_HALF", minute=29),
-            MatchEvent(match_id=m2.id, team_id=created_teams[3][0].id, player_id=created_teams[3][1][3].id, event_type="GOAL", half="SECOND_HALF", minute=48),
+            MatchEvent(match_id=m2.id, team_id=created_teams[3][0].id, player_id=created_teams[3][1][3].id, event_type="GOAL", half="FIRST_HALF", minute=14),
+            MatchEvent(match_id=m2.id, team_id=created_teams[3][0].id, player_id=created_teams[3][1][1].id, event_type="YELLOW_CARD", half="FIRST_HALF", minute=29),
+            MatchEvent(match_id=m2.id, team_id=created_teams[4][0].id, player_id=created_teams[4][1][3].id, event_type="GOAL", half="SECOND_HALF", minute=48),
         ]
     )
     db.flush()
     recalculate_match_score(db, m2)
 
-    # Match 3: Upcoming later today
+    # Match 3 (Group A): Upcoming next
     m3 = Match(
         season_id=season5.id,
         home_team_id=created_teams[0][0].id,
         away_team_id=created_teams[2][0].id,
         matchday=2,
+        stage="GROUP",
+        venue="Focus Club Turf",
+        kickoff_at=now + timedelta(hours=1),
+        status="SCHEDULED",
+    )
+    # Match 4 (Group B): Upcoming later
+    m4 = Match(
+        season_id=season5.id,
+        home_team_id=created_teams[4][0].id,
+        away_team_id=created_teams[5][0].id,
+        matchday=2,
+        stage="GROUP",
         venue="Focus Club Turf",
         kickoff_at=now + timedelta(hours=2),
         status="SCHEDULED",
     )
-    db.add(m3)
+    db.add_all([m3, m4])
 
     # Sample Sponsors (editable/deletable from Admin)
     db.add_all(

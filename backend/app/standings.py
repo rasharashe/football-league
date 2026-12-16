@@ -1,20 +1,22 @@
-from typing import Dict, List
+from typing import Dict, List, Optional
 from sqlalchemy.orm import Session, joinedload
 
 from .models import Match, TableAdjustment, Team
-from .schemas import StandingsRow
+from .schemas import GroupStandingsOut, StandingsRow
 
 ACTIVE_OR_FINISHED_STATUSES = {"FIRST_HALF", "HALF_TIME", "SECOND_HALF", "FULL_TIME"}
 LIVE_STATUSES = {"FIRST_HALF", "HALF_TIME", "SECOND_HALF"}
 
 
-def compute_standings(db: Session, season_id: int) -> List[StandingsRow]:
-    teams: List[Team] = (
-        db.query(Team)
-        .filter(Team.season_id == season_id)
-        .order_by(Team.name.asc())
-        .all()
-    )
+def compute_standings(
+    db: Session,
+    season_id: int,
+    group_name: Optional[str] = None,
+) -> List[StandingsRow]:
+    team_query = db.query(Team).filter(Team.season_id == season_id)
+    if group_name is not None:
+        team_query = team_query.filter(Team.group_name == group_name)
+    teams: List[Team] = team_query.order_by(Team.name.asc()).all()
     if not teams:
         return []
 
@@ -23,6 +25,7 @@ def compute_standings(db: Session, season_id: int) -> List[StandingsRow]:
             "team_id": t.id,
             "team_name": t.name,
             "short_name": t.short_name,
+            "group_name": t.group_name or "Group A",
             "logo_url": t.logo_url,
             "primary_color": t.primary_color,
             "played": 0,
@@ -43,46 +46,52 @@ def compute_standings(db: Session, season_id: int) -> List[StandingsRow]:
         for t in teams
     }
 
+    # Only GROUP stage matches count toward Group Point Tables
     matches: List[Match] = (
         db.query(Match)
         .options(joinedload(Match.events))
         .filter(
             Match.season_id == season_id,
+            Match.stage == "GROUP",
             Match.status.in_(ACTIVE_OR_FINISHED_STATUSES),
         )
         .all()
     )
 
     for m in matches:
-        if m.home_team_id not in stats or m.away_team_id not in stats:
+        home_in = m.home_team_id in stats
+        away_in = m.away_team_id in stats
+        if not (home_in or away_in):
             continue
-        home = stats[m.home_team_id]
-        away = stats[m.away_team_id]
 
-        if m.status in LIVE_STATUSES:
-            home["is_playing_live"] = True
-            away["is_playing_live"] = True
+        if home_in and away_in:
+            home = stats[m.home_team_id]
+            away = stats[m.away_team_id]
 
-        home["played"] += 1
-        away["played"] += 1
-        home["goals_for"] += m.home_score
-        home["goals_against"] += m.away_score
-        away["goals_for"] += m.away_score
-        away["goals_against"] += m.home_score
+            if m.status in LIVE_STATUSES:
+                home["is_playing_live"] = True
+                away["is_playing_live"] = True
 
-        if m.home_score > m.away_score:
-            home["won"] += 1
-            home["points"] += 3
-            away["lost"] += 1
-        elif m.away_score > m.home_score:
-            away["won"] += 1
-            away["points"] += 3
-            home["lost"] += 1
-        else:
-            home["drawn"] += 1
-            away["drawn"] += 1
-            home["points"] += 1
-            away["points"] += 1
+            home["played"] += 1
+            away["played"] += 1
+            home["goals_for"] += m.home_score
+            home["goals_against"] += m.away_score
+            away["goals_for"] += m.away_score
+            away["goals_against"] += m.home_score
+
+            if m.home_score > m.away_score:
+                home["won"] += 1
+                home["points"] += 3
+                away["lost"] += 1
+            elif m.away_score > m.home_score:
+                away["won"] += 1
+                away["points"] += 3
+                home["lost"] += 1
+            else:
+                home["drawn"] += 1
+                away["drawn"] += 1
+                home["points"] += 1
+                away["points"] += 1
 
         for ev in m.events:
             if ev.team_id not in stats:
@@ -105,17 +114,8 @@ def compute_standings(db: Session, season_id: int) -> List[StandingsRow]:
     for row in stats.values():
         row["goal_difference"] = row["goals_for"] - row["goals_against"]
         row["total_cards"] = row["yellow_cards"] + row["red_cards"]
-        # Disciplinary card points: Yellow = -1, Red = -3 (0 is best, -1 > -3)
         row["card_points"] = -(row["yellow_cards"] * 1 + row["red_cards"] * 3)
 
-    # Sort order:
-    # 1. Points (desc)
-    # 2. Goal Difference (desc)
-    # 3. Goals For (desc)
-    # 4. Card Points (desc: Yellow=-1, Red=-3; e.g. 0 > -1 > -2 > -3)
-    # 5. Total Number of Cards (asc: fewest total cards ranks higher)
-    # 6. Red Cards count (asc)
-    # 7. Team Name (asc)
     ordered = sorted(
         stats.values(),
         key=lambda r: (
@@ -147,9 +147,27 @@ def compute_standings(db: Session, season_id: int) -> List[StandingsRow]:
         rows.append(
             StandingsRow(
                 position=idx + 1,
+                qualifies_semifinal=(idx < 2),
                 tie_breaker_note=note,
                 **item,
             )
         )
 
     return rows
+
+
+def compute_grouped_standings(db: Session, season_id: int) -> List[GroupStandingsOut]:
+    teams = (
+        db.query(Team.group_name)
+        .filter(Team.season_id == season_id)
+        .distinct()
+        .all()
+    )
+    group_names = sorted({(row[0] or "Group A") for row in teams})
+    return [
+        GroupStandingsOut(
+            group_name=gname,
+            rows=compute_standings(db, season_id, group_name=gname),
+        )
+        for gname in group_names
+    ]

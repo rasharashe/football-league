@@ -1,6 +1,6 @@
 import os
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import List, Optional
 
@@ -35,6 +35,7 @@ from ..schemas import (
     TeamCreate,
     TeamUpdate,
 )
+from ..standings import compute_grouped_standings
 from ..ws import manager
 
 router = APIRouter(
@@ -111,6 +112,7 @@ def _copy_teams_between_seasons(
             manager_phone=src.manager_phone,
             logo_url=src.logo_url,
             primary_color=src.primary_color,
+            group_name=src.group_name or "Group A",
         )
         db.add(cloned_team)
         db.flush()
@@ -232,6 +234,7 @@ async def create_team(payload: TeamCreate, db: Session = Depends(get_db)):
         manager_phone=payload.manager_phone.strip() if payload.manager_phone else None,
         logo_url=payload.logo_url,
         primary_color=payload.primary_color,
+        group_name=payload.group_name.strip() or "Group A",
     )
     db.add(team)
     db.commit()
@@ -338,6 +341,7 @@ async def create_match(payload: MatchCreate, db: Session = Depends(get_db)):
         home_team_id=payload.home_team_id,
         away_team_id=payload.away_team_id,
         matchday=payload.matchday,
+        stage=payload.stage,
         venue=payload.venue.strip(),
         kickoff_at=payload.kickoff_at,
         notes=payload.notes,
@@ -348,6 +352,57 @@ async def create_match(payload: MatchCreate, db: Session = Depends(get_db)):
     full_match = get_match_with_relations(db, match.id)
     await _broadcast_update("match_updated", season_id=match.season_id, match_id=match.id)
     return serialize_match(full_match)
+
+
+@router.post("/seasons/{season_id}/generate-semifinals", response_model=List[MatchOut])
+async def generate_semifinals(season_id: int, db: Session = Depends(get_db)):
+    groups = compute_grouped_standings(db, season_id)
+    if len(groups) < 2 or len(groups[0].rows) < 2 or len(groups[1].rows) < 2:
+        raise HTTPException(
+            status_code=400,
+            detail="Need at least 2 groups with 2 teams each to generate Semi-Finals",
+        )
+    existing_sf = (
+        db.query(Match)
+        .filter(Match.season_id == season_id, Match.stage == "SEMI_FINAL")
+        .count()
+    )
+    if existing_sf >= 2:
+        raise HTTPException(status_code=400, detail="Semi-Finals already scheduled for this season")
+
+    g1, g2 = groups[0].rows, groups[1].rows
+    now = datetime.now(timezone.utc)
+    max_md = db.query(Match).filter(Match.season_id == season_id).count() + 1
+
+    sf1 = Match(
+        season_id=season_id,
+        home_team_id=g1[0].team_id,
+        away_team_id=g2[1].team_id,
+        matchday=max_md,
+        stage="SEMI_FINAL",
+        venue="Focus Club Turf",
+        kickoff_at=now + timedelta(hours=1),
+        notes=f"{groups[0].group_name} #1 vs {groups[1].group_name} #2",
+        status="SCHEDULED",
+    )
+    sf2 = Match(
+        season_id=season_id,
+        home_team_id=g2[0].team_id,
+        away_team_id=g1[1].team_id,
+        matchday=max_md,
+        stage="SEMI_FINAL",
+        venue="Focus Club Turf",
+        kickoff_at=now + timedelta(hours=2),
+        notes=f"{groups[1].group_name} #1 vs {groups[0].group_name} #2",
+        status="SCHEDULED",
+    )
+    db.add_all([sf1, sf2])
+    db.commit()
+    await _broadcast_update("match_updated", season_id=season_id)
+    return [
+        serialize_match(get_match_with_relations(db, sf1.id)),
+        serialize_match(get_match_with_relations(db, sf2.id)),
+    ]
 
 
 @router.patch("/matches/{match_id}", response_model=MatchOut)

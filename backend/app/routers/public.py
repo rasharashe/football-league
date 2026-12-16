@@ -9,6 +9,7 @@ from ..database import get_db
 from ..helpers import get_match_with_relations, serialize_match, serialize_team
 from ..models import Match, MatchEvent, Player, Season, Sponsor, Team
 from ..schemas import (
+    GroupStandingsOut,
     MatchOut,
     SeasonOut,
     SponsorOut,
@@ -16,7 +17,7 @@ from ..schemas import (
     TeamPublicOut,
     TopScorerRow,
 )
-from ..standings import compute_standings
+from ..standings import compute_grouped_standings, compute_standings
 
 router = APIRouter(prefix="/api/v1", tags=["public"])
 
@@ -93,6 +94,14 @@ def get_season_standings(season_id: int, db: Session = Depends(get_db)):
     if not season:
         raise HTTPException(status_code=404, detail="Season not found")
     return compute_standings(db, season_id)
+
+
+@router.get("/seasons/{season_id}/standings/grouped", response_model=List[GroupStandingsOut])
+def get_season_grouped_standings(season_id: int, db: Session = Depends(get_db)):
+    season = db.query(Season).filter(Season.id == season_id).first()
+    if not season:
+        raise HTTPException(status_code=404, detail="Season not found")
+    return compute_grouped_standings(db, season_id)
 
 
 @router.get("/seasons/{season_id}/teams", response_model=List[TeamPublicOut])

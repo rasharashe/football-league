@@ -11,7 +11,8 @@ import { LeagueLogo, TeamCrest } from '../components/ClubCrest';
 export function HomePage() {
   const { selectedSeason, selectedSeasonId, sponsors, liveTick } = useLeague();
   const [matches, setMatches] = useState([]);
-  const [standings, setStandings] = useState([]);
+  const [groupedStandings, setGroupedStandings] = useState([]);
+  const [activeGroupIdx, setActiveGroupIdx] = useState(0);
   const [scorers, setScorers] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -20,14 +21,14 @@ export function HomePage() {
     let active = true;
     async function load() {
       try {
-        const [mAll, st, sc] = await Promise.all([
+        const [mAll, grouped, sc] = await Promise.all([
           api.get(`/api/v1/seasons/${selectedSeasonId}/matches`),
-          api.get(`/api/v1/seasons/${selectedSeasonId}/standings`),
+          api.get(`/api/v1/seasons/${selectedSeasonId}/standings/grouped`),
           api.get(`/api/v1/seasons/${selectedSeasonId}/top-scorers`),
         ]);
         if (!active) return;
         setMatches(mAll);
-        setStandings(st);
+        setGroupedStandings(grouped);
         setScorers(sc.filter((p) => p.goals > 0));
       } catch (e) {
         console.error(e);
@@ -43,18 +44,14 @@ export function HomePage() {
 
   const liveMatches = matches.filter((m) => isLiveStatus(m.status));
 
-  // Last completed match (most recent FULL_TIME)
   const completedMatches = [...matches]
     .filter((m) => m.status === 'FULL_TIME')
     .sort((a, b) => new Date(b.kickoff_at) - new Date(a.kickoff_at) || b.id - a.id);
 
-  // Next upcoming match (earliest SCHEDULED)
   const upcomingMatches = [...matches]
     .filter((m) => m.status === 'SCHEDULED')
     .sort((a, b) => new Date(a.kickoff_at) - new Date(b.kickoff_at) || a.id - b.id);
 
-  // Spotlight slots:
-  // 1) Last completed match, 2) Next upcoming match (or 2nd-last completed match if no upcoming match)
   const spotlightCards = [];
   if (completedMatches.length > 0) {
     spotlightCards.push({ label: 'Last Match Result', match: completedMatches[0] });
@@ -70,9 +67,11 @@ export function HomePage() {
     }
   }
 
+  const currentGroup = groupedStandings[activeGroupIdx] || groupedStandings[0] || null;
+
   return (
     <div className="space-y-5">
-      {/* Hero Banner — Focus Kaithakkund Navy (#082038) & Teal (#097379) */}
+      {/* Hero Banner */}
       <section className="rounded-2xl border border-[#097379]/40 bg-gradient-to-r from-[#082038] via-[#093b4f] to-[#097379]/75 p-5 sm:p-6 shadow-lg">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div className="flex items-center gap-4">
@@ -85,7 +84,7 @@ export function HomePage() {
                 {selectedSeason?.league_name || 'Focus Football League'}
               </h2>
               <p className="text-xs sm:text-sm text-slate-200/90 mt-0.5">
-                Live match scores, half updates, goal scorers, cards &amp; point table.
+                Live match scores, half updates, goal scorers, cards &amp; group standings.
               </p>
             </div>
           </div>
@@ -121,7 +120,7 @@ export function HomePage() {
         </section>
       )}
 
-      {/* Matchday Spotlight: Last Completed Match + Next Upcoming (or 2nd-last Completed) */}
+      {/* Matchday Spotlight (Equal-height compact cards) */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -147,44 +146,68 @@ export function HomePage() {
             No matches scheduled yet for {selectedSeason?.name || 'this season'}.
           </div>
         ) : spotlightCards.length > 0 ? (
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid gap-4 md:grid-cols-2 items-stretch">
             {spotlightCards.map(({ label, match }) => (
-              <div key={match.id} className="space-y-1.5">
+              <div key={match.id} className="flex flex-col gap-1.5">
                 <div className="text-[11px] font-bold uppercase tracking-wider text-teal-300/90 px-1">
                   {label}
                 </div>
-                <MatchCard match={match} />
+                <div className="flex-1">
+                  <MatchCard match={match} />
+                </div>
               </div>
             ))}
           </div>
         ) : null}
       </section>
 
-      {/* Point Table Snapshot + Top Scorers Side-by-Side */}
-      {(standings.length > 0 || scorers.length > 0) && (
+      {/* Group Point Table Snapshot + Top Scorers */}
+      {(groupedStandings.length > 0 || scorers.length > 0) && (
         <div className="grid gap-4 lg:grid-cols-5">
-          {standings.length > 0 && (
+          {currentGroup && (
             <section className="lg:col-span-3 rounded-2xl border border-slate-800 bg-slate-900/75 p-4 sm:p-5">
-              <div className="flex items-center justify-between mb-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                 <div className="flex items-center gap-2">
                   <Trophy className="h-4 w-4 text-amber-400" />
                   <h3 className="text-xs font-bold uppercase tracking-widest text-slate-200">
                     Point Table
                   </h3>
                 </div>
-                <Link
-                  to="/standings"
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-teal-300 hover:text-teal-200"
-                >
-                  Full Table <ChevronRight className="h-3.5 w-3.5" />
-                </Link>
+
+                <div className="flex items-center gap-2">
+                  {groupedStandings.length > 1 && (
+                    <div className="inline-flex rounded-lg bg-slate-950 p-0.5 border border-slate-800">
+                      {groupedStandings.map((g, idx) => (
+                        <button
+                          key={g.group_name}
+                          type="button"
+                          onClick={() => setActiveGroupIdx(idx)}
+                          className={`rounded-md px-2.5 py-1 text-[11px] font-bold transition ${
+                            (activeGroupIdx === idx || (!groupedStandings[activeGroupIdx] && idx === 0))
+                              ? 'bg-teal-400 text-[#082038]'
+                              : 'text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          {g.group_name}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <Link
+                    to="/standings"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-teal-300 hover:text-teal-200"
+                  >
+                    Full Table <ChevronRight className="h-3.5 w-3.5" />
+                  </Link>
+                </div>
               </div>
+
               <div className="overflow-x-auto">
                 <table className="w-full text-xs">
                   <thead>
                     <tr className="border-b border-slate-800 text-slate-400 text-left">
                       <th className="py-2 pr-2">#</th>
-                      <th className="py-2">Team</th>
+                      <th className="py-2">Team ({currentGroup.group_name})</th>
                       <th className="py-2 text-center">P</th>
                       <th className="py-2 text-center">GD</th>
                       <th className="py-2 text-center">Card Pts</th>
@@ -192,9 +215,19 @@ export function HomePage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/70">
-                    {standings.slice(0, 6).map((row) => (
+                    {currentGroup.rows.map((row) => (
                       <tr key={row.team_id} className="hover:bg-slate-800/30">
-                        <td className="py-2.5 pr-2 font-bold text-slate-400">{row.position}</td>
+                        <td className="py-2.5 pr-2 font-bold text-slate-400">
+                          <span
+                            className={`inline-flex h-5 w-5 items-center justify-center rounded text-[11px] ${
+                              row.qualifies_semifinal
+                                ? 'bg-teal-500/20 text-teal-300 ring-1 ring-teal-500/40'
+                                : 'text-slate-400'
+                            }`}
+                          >
+                            {row.position}
+                          </span>
+                        </td>
                         <td className="py-2.5">
                           <Link
                             to={`/teams/${row.team_id}`}
@@ -224,6 +257,9 @@ export function HomePage() {
                     ))}
                   </tbody>
                 </table>
+              </div>
+              <div className="mt-2 text-[10px] text-slate-400">
+                Top 2 teams from each group qualify for the Semi-Finals.
               </div>
             </section>
           )}

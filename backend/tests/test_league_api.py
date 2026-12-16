@@ -63,15 +63,23 @@ def test_seeded_season_five_and_public_privacy(client: TestClient):
     assert season["name"] == "Season 5"
     assert season["league_name"] == "Focus Football League"
 
-    # Public teams must not expose manager_phone
+    # Group-stage Season 5 has 6 teams: 3 in Group A, 3 in Group B
     teams_res = client.get(f"/api/v1/seasons/{season['id']}/teams")
     assert teams_res.status_code == 200
     teams = teams_res.json()
-    assert len(teams) == 4
+    assert len(teams) == 6
     for t in teams:
         assert "manager_phone" not in t
         assert t["manager_name"] != ""
         assert len(t["players"]) >= 5
+
+    grouped = client.get(f"/api/v1/seasons/{season['id']}/standings/grouped").json()
+    assert [g["group_name"] for g in grouped] == ["Group A", "Group B"]
+    assert len(grouped[0]["rows"]) == 3
+    assert len(grouped[1]["rows"]) == 3
+    assert grouped[0]["rows"][0]["qualifies_semifinal"] is True
+    assert grouped[0]["rows"][1]["qualifies_semifinal"] is True
+    assert grouped[0]["rows"][2]["qualifies_semifinal"] is False
 
 
 def test_live_match_phases_goals_cards_and_undo(client: TestClient):
@@ -222,7 +230,7 @@ def test_season_team_carry_over(client: TestClient):
     headers = get_admin_headers(client)
     s5 = client.get("/api/v1/seasons/active").json()
     s5_teams = client.get(f"/api/v1/seasons/{s5['id']}/teams").json()
-    assert len(s5_teams) == 4
+    assert len(s5_teams) == 6
 
     # Create Season 6 carrying over teams & players from Season 5
     s6 = client.post(
@@ -238,7 +246,7 @@ def test_season_team_carry_over(client: TestClient):
         },
     ).json()
     s6_teams = client.get(f"/api/v1/seasons/{s6['id']}/teams").json()
-    assert len(s6_teams) == 4
+    assert len(s6_teams) == 6
     assert len(s6_teams[0]["players"]) == len(s5_teams[0]["players"])
 
     # Calling carry-over again should safely skip already existing team names
@@ -249,6 +257,34 @@ def test_season_team_carry_over(client: TestClient):
     )
     assert res.status_code == 200
     assert res.json()["copied_teams"] == 0
+
+
+def test_generate_semifinals_and_knockout_does_not_change_group_points(client: TestClient):
+    headers = get_admin_headers(client)
+    s5 = client.get("/api/v1/seasons/active").json()
+    before_grouped = client.get(f"/api/v1/seasons/{s5['id']}/standings/grouped").json()
+
+    sf_res = client.post(f"/api/v1/admin/seasons/{s5['id']}/generate-semifinals", headers=headers)
+    assert sf_res.status_code == 200
+    sfs = sf_res.json()
+    assert len(sfs) == 2
+    assert sfs[0]["stage"] == "SEMI_FINAL"
+
+    # Record a goal in Semi-Final 1 and verify Group A / Group B standings remain unchanged
+    sf1 = sfs[0]
+    home_team = client.get(f"/api/v1/teams/{sf1['home_team']['id']}").json()
+    client.post(
+        f"/api/v1/admin/matches/{sf1['id']}/events",
+        headers=headers,
+        json={
+            "team_id": sf1["home_team"]["id"],
+            "player_id": home_team["players"][0]["id"],
+            "event_type": "GOAL",
+            "minute": 15,
+        },
+    )
+    after_grouped = client.get(f"/api/v1/seasons/{s5['id']}/standings/grouped").json()
+    assert before_grouped == after_grouped
 
 
 def test_sponsor_management(client: TestClient):

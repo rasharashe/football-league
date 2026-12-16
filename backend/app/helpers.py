@@ -48,6 +48,7 @@ def serialize_match(match: Match) -> MatchOut:
         home_team=TeamSummaryOut.model_validate(match.home_team),
         away_team=TeamSummaryOut.model_validate(match.away_team),
         matchday=match.matchday,
+        stage=match.stage or "GROUP",
         venue=match.venue,
         kickoff_at=match.kickoff_at,
         status=match.status,
@@ -106,6 +107,7 @@ def serialize_team(db: Session, team: Team, include_private: bool = False):
             manager_phone=team.manager_phone,
             logo_url=team.logo_url,
             primary_color=team.primary_color,
+            group_name=team.group_name or "Group A",
             players=players_out,
         )
     return TeamPublicOut(
@@ -116,6 +118,7 @@ def serialize_team(db: Session, team: Team, include_private: bool = False):
         manager_name=team.manager_name,
         logo_url=team.logo_url,
         primary_color=team.primary_color,
+        group_name=team.group_name or "Group A",
         players=players_out,
     )
 

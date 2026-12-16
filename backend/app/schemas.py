@@ -4,6 +4,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 MatchStatus = Literal["SCHEDULED", "FIRST_HALF", "HALF_TIME", "SECOND_HALF", "FULL_TIME"]
+MatchStage = Literal["GROUP", "SEMI_FINAL", "FINAL"]
 EventType = Literal["GOAL", "OWN_GOAL", "YELLOW_CARD", "RED_CARD"]
 HalfType = Literal["FIRST_HALF", "SECOND_HALF"]
 PlayerPosition = Literal["GK", "DEF", "MID", "FWD"]
@@ -73,6 +74,7 @@ class TeamBase(BaseModel):
     manager_name: str = Field("", max_length=120)
     logo_url: Optional[str] = None
     primary_color: str = Field("#10b981", max_length=20)
+    group_name: str = Field("Group A", min_length=1, max_length=40)
 
 
 class TeamCreate(TeamBase):
@@ -87,6 +89,7 @@ class TeamUpdate(BaseModel):
     manager_phone: Optional[str] = None
     logo_url: Optional[str] = None
     primary_color: Optional[str] = None
+    group_name: Optional[str] = None
 
 
 class TeamSummaryOut(TeamBase):
@@ -131,6 +134,7 @@ class MatchCreate(BaseModel):
     home_team_id: int
     away_team_id: int
     matchday: int = Field(1, ge=1)
+    stage: MatchStage = "GROUP"
     venue: str = Field("Focus Club Ground", max_length=150)
     kickoff_at: datetime
     notes: Optional[str] = None
@@ -140,6 +144,7 @@ class MatchUpdate(BaseModel):
     home_team_id: Optional[int] = None
     away_team_id: Optional[int] = None
     matchday: Optional[int] = Field(None, ge=1)
+    stage: Optional[MatchStage] = None
     venue: Optional[str] = None
     kickoff_at: Optional[datetime] = None
     notes: Optional[str] = None
@@ -155,6 +160,7 @@ class MatchOut(BaseModel):
     home_team: TeamSummaryOut
     away_team: TeamSummaryOut
     matchday: int
+    stage: str = "GROUP"
     venue: str
     kickoff_at: datetime
     status: str
@@ -171,6 +177,7 @@ class StandingsRow(BaseModel):
     team_id: int
     team_name: str
     short_name: str
+    group_name: str = "Group A"
     logo_url: Optional[str] = None
     primary_color: str
     played: int
@@ -187,7 +194,13 @@ class StandingsRow(BaseModel):
     points_adjustment: int = 0
     points: int
     is_playing_live: bool = False
+    qualifies_semifinal: bool = False
     tie_breaker_note: Optional[str] = None
+
+
+class GroupStandingsOut(BaseModel):
+    group_name: str
+    rows: List[StandingsRow]
 
 
 class TopScorerRow(BaseModel):
