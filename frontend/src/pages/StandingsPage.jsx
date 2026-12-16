@@ -168,11 +168,6 @@ export function StandingsPage() {
                                       </span>
                                     )}
                                   </div>
-                                  {row.tie_breaker_note && (
-                                    <span className="text-[10px] text-teal-300/90 font-medium">
-                                      Tie-break: {row.tie_breaker_note}
-                                    </span>
-                                  )}
                                 </div>
                               </Link>
                             </td>

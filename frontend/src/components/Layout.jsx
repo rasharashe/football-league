@@ -1,19 +1,24 @@
 import { Link, NavLink, useLocation } from 'react-router-dom';
-import { CalendarDays, Trophy, Users, Radio } from 'lucide-react';
+import { CalendarDays, Trophy, Users, Radio, LogIn, ShieldCheck } from 'lucide-react';
 import { useLeague } from '../context/LeagueContext';
 import { LeagueLogo } from './ClubCrest';
 import { SponsorsSection } from './SponsorsSection';
 
 export function Layout({ children }) {
-  const { seasons, selectedSeason, setSelectedSeasonId, sponsors, wsConnected } = useLeague();
+  const { seasons, selectedSeason, setSelectedSeasonId, sponsors, wsConnected, adminUser } = useLeague();
   const location = useLocation();
   const isAdminRoute = location.pathname.startsWith('/admin');
 
-  // Public navigation only — Admin is accessed directly via /admin URL
+  // Navigation items: Matches, Point Table, Teams + discrete Login/Admin button for mobile/desktop
   const navItems = [
     { to: '/', label: 'Matches', icon: CalendarDays, end: true },
     { to: '/standings', label: 'Point Table', icon: Trophy },
     { to: '/teams', label: 'Teams', icon: Users },
+    {
+      to: adminUser ? '/admin' : '/admin/login',
+      label: adminUser ? 'Admin' : 'Login',
+      icon: adminUser ? ShieldCheck : LogIn,
+    },
   ];
 
   return (
@@ -98,8 +103,8 @@ export function Layout({ children }) {
         {selectedSeason?.league_name || 'Focus Football League'} • Focus Kaithakkund
       </footer>
 
-      {/* Mobile Bottom Navigation (3 clean public tabs) */}
-      <nav className="sm:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[#097379]/30 bg-[#082038]/95 backdrop-blur-md grid grid-cols-3">
+      {/* Mobile Bottom Navigation (clean 4 tabs: Matches, Point Table, Teams, Login/Admin) */}
+      <nav className="sm:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[#097379]/30 bg-[#082038]/95 backdrop-blur-md grid grid-cols-4">
         {navItems.map((item) => {
           const Icon = item.icon;
           return (

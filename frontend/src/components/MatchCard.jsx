@@ -12,8 +12,20 @@ function stageLabel(stage) {
 export function MatchCard({ match, adminLink = false }) {
   const live = isLiveStatus(match.status);
   const goals = (match.events || []).filter((e) => e.event_type === 'GOAL' || e.event_type === 'OWN_GOAL');
-  const yellowCount = (match.events || []).filter((e) => e.event_type === 'YELLOW_CARD').length;
-  const redCount = (match.events || []).filter((e) => e.event_type === 'RED_CARD').length;
+  const cards = (match.events || []).filter((e) => e.event_type === 'YELLOW_CARD' || e.event_type === 'RED_CARD');
+  const yellowCount = cards.filter((e) => e.event_type === 'YELLOW_CARD').length;
+  const redCount = cards.filter((e) => e.event_type === 'RED_CARD').length;
+
+  const homeGoals = goals.filter(
+    (g) =>
+      (g.event_type === 'GOAL' && g.team_id === match.home_team.id) ||
+      (g.event_type === 'OWN_GOAL' && g.team_id === match.away_team.id)
+  );
+  const awayGoals = goals.filter(
+    (g) =>
+      (g.event_type === 'GOAL' && g.team_id === match.away_team.id) ||
+      (g.event_type === 'OWN_GOAL' && g.team_id === match.home_team.id)
+  );
 
   const dateStr = new Date(match.kickoff_at).toLocaleDateString([], {
     weekday: 'short',
@@ -76,8 +88,32 @@ export function MatchCard({ match, adminLink = false }) {
         </div>
       </div>
 
-      {/* Fixed-height Compact Footer (full scorers & cards live in View Details) */}
-      <div className="mt-3 pt-2.5 border-t border-slate-800/80 flex items-center justify-between gap-2 text-[11px] text-slate-400">
+      {/* For live matches: Show full goal scorers and card events right on the card */}
+      {live && (goals.length > 0 || cards.length > 0) && (
+        <div className="mt-3 pt-3 border-t border-rose-500/30 grid grid-cols-2 gap-3 text-[11px] text-slate-200">
+          <div className="space-y-1 text-right pr-2">
+            {homeGoals.map((g) => (
+              <div key={g.id} className="truncate">
+                ⚽ <span className="font-semibold text-white">{g.player_name || 'Goal'}</span>
+                {g.event_type === 'OWN_GOAL' ? ' (OG)' : ''}
+                {g.minute ? ` ${g.minute}'` : ''}
+              </div>
+            ))}
+          </div>
+          <div className="space-y-1 pl-2">
+            {awayGoals.map((g) => (
+              <div key={g.id} className="truncate">
+                ⚽ <span className="font-semibold text-white">{g.player_name || 'Goal'}</span>
+                {g.event_type === 'OWN_GOAL' ? ' (OG)' : ''}
+                {g.minute ? ` ${g.minute}'` : ''}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Footer */}
+      <div className={`mt-3 pt-2.5 border-t ${live ? 'border-rose-500/20' : 'border-slate-800/80'} flex items-center justify-between gap-2 text-[11px] text-slate-400`}>
         <div className="flex items-center gap-3 min-w-0 truncate">
           {match.status === 'SCHEDULED' ? (
             <span className="inline-flex items-center gap-1 truncate">
