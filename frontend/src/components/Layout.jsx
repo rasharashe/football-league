@@ -27,7 +27,7 @@ export function Layout({ children }) {
       <header className="sticky top-0 z-40 border-b border-[#097379]/30 bg-[#082038]/95 backdrop-blur-md">
         <div className="mx-auto max-w-5xl px-4 h-16 flex items-center justify-between gap-3">
           <Link to="/" className="flex items-center gap-3 min-w-0">
-            <LeagueLogo logoUrl={selectedSeason?.logo_url} size="md" />
+            <LeagueLogo size="md" />
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h1 className="text-sm sm:text-base font-extrabold tracking-tight text-white truncate">

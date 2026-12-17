@@ -1,15 +1,14 @@
 import { assetUrl } from '../api';
 
-export function LeagueLogo({ logoUrl, size = 'md' }) {
+export function LeagueLogo({ size = 'md' }) {
   const sizes = {
     sm: 'h-9 w-9',
     md: 'h-11 w-11',
     lg: 'h-16 w-16',
   };
-  const src = assetUrl(logoUrl) || '/focus-logo.svg';
   return (
     <img
-      src={src}
+      src="/focus-logo.svg"
       alt="Focus Kaithakkund Football League"
       className={`${sizes[size] || sizes.md} rounded-xl object-contain shrink-0`}
     />

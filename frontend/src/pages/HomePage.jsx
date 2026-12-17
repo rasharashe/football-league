@@ -75,7 +75,7 @@ export function HomePage() {
       <section className="rounded-2xl border border-[#097379]/40 bg-gradient-to-r from-[#082038] via-[#093b4f] to-[#097379]/75 p-5 sm:p-6 shadow-lg">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div className="flex items-center gap-4">
-            <LeagueLogo logoUrl={selectedSeason?.logo_url} size="lg" />
+            <LeagueLogo size="lg" />
             <div>
               <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-400/15 px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider text-teal-200 ring-1 ring-teal-300/30 mb-1.5">
                 Focus Kaithakkund • {selectedSeason?.name || 'Season 5'}

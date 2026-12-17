@@ -360,18 +360,6 @@ export function AdminDashboardPage() {
     }
   }
 
-  async function handleUpdateLeagueLogo(url) {
-    if (!selectedSeasonId) return;
-    try {
-      await api.patch(`/api/v1/admin/seasons/${selectedSeasonId}`, { logo_url: url });
-      await refreshSeasons();
-      triggerRefresh();
-      notify('Focus Football League logo updated');
-    } catch (err) {
-      setErrorMsg(err.message);
-    }
-  }
-
   if (!authChecked || !adminUser) {
     return <div className="p-8 text-center text-sm text-slate-400">Checking admin access...</div>;
   }
@@ -381,7 +369,7 @@ export function AdminDashboardPage() {
     { key: 'teams', label: 'Teams & Squads', icon: Users },
     { key: 'table', label: 'Point Table', icon: Trophy },
     { key: 'sponsors', label: 'Sponsors', icon: Award },
-    { key: 'settings', label: 'Seasons & Logo', icon: Settings },
+    { key: 'settings', label: 'Seasons', icon: Settings },
   ];
 
   return (
@@ -1019,31 +1007,16 @@ export function AdminDashboardPage() {
         </div>
       )}
 
-      {/* TAB: SEASONS & FOCUS CLUB LOGO */}
+      {/* TAB: SEASONS */}
       {tab === 'settings' && (
         <div className="space-y-5">
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 sm:p-5 space-y-4">
-            <h3 className="text-xs font-bold uppercase tracking-widest text-emerald-400">
-              Focus Football League Logo ({selectedSeason?.name})
-            </h3>
-            <div className="flex flex-wrap items-center gap-4">
-              <LeagueLogo logoUrl={selectedSeason?.logo_url} size="lg" />
-              <div className="space-y-2">
-                <p className="text-xs text-slate-300">
-                  Upload your official <strong>Focus Club / Focus Football League</strong> logo when ready.
-                </p>
-                <label className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 px-4 py-2 text-xs font-bold text-slate-950 cursor-pointer">
-                  <Upload className="h-4 w-4" /> Upload Official Logo
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={(e) =>
-                      handleUploadImage(e.target.files?.[0], (url) => handleUpdateLeagueLogo(url))
-                    }
-                  />
-                </label>
-              </div>
+          <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 sm:p-5 flex items-center gap-4">
+            <LeagueLogo size="lg" />
+            <div>
+              <h3 className="text-sm font-extrabold text-white">Focus Kaithakkund — Focus Football League</h3>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Official club crest is permanently active across all seasons.
+              </p>
             </div>
           </div>
 
