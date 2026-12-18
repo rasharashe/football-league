@@ -170,7 +170,7 @@ export function HomePage() {
                 <div className="text-[11px] font-bold uppercase tracking-wider text-teal-300/90 px-1">
                   {label}
                 </div>
-                <div className="flex-1">
+                <div className="flex-1 flex flex-col">
                   <MatchCard match={match} />
                 </div>
               </div>
@@ -234,11 +234,15 @@ export function HomePage() {
                   <thead>
                     <tr className="border-b border-slate-800 text-slate-400 text-left">
                       <th className="py-2 pr-2">#</th>
-                      <th className="py-2">Team ({currentGroup.group_name})</th>
-                      <th className="py-2 text-center">P</th>
-                      <th className="py-2 text-center">GD</th>
-                      <th className="py-2 text-center">Card Pts</th>
-                      <th className="py-2 text-right">Pts</th>
+                      <th className="py-2 pr-2">Team ({currentGroup.group_name})</th>
+                      <th className="py-2 px-1.5 text-center">P</th>
+                      <th className="py-2 px-1.5 text-center">W</th>
+                      <th className="py-2 px-1.5 text-center">D</th>
+                      <th className="py-2 px-1.5 text-center">L</th>
+                      <th className="py-2 px-1.5 text-center">GF</th>
+                      <th className="py-2 px-1.5 text-center">GA</th>
+                      <th className="py-2 px-1.5 text-center">GD</th>
+                      <th className="py-2 pl-1.5 text-right">Pts</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/70">
@@ -255,13 +259,13 @@ export function HomePage() {
                             {row.position}
                           </span>
                         </td>
-                        <td className="py-2.5">
+                        <td className="py-2.5 pr-2">
                           <Link
                             to={`/teams/${row.team_id}`}
                             className="flex items-center gap-2 font-semibold text-white hover:text-teal-300"
                           >
                             <TeamCrest team={row} size="xs" />
-                            <span className="truncate">{row.team_name}</span>
+                            <span className="truncate max-w-[120px] sm:max-w-none">{row.team_name}</span>
                             {row.is_playing_live && (
                               <span
                                 className="h-2 w-2 rounded-full bg-rose-500 animate-pulse shrink-0"
@@ -270,14 +274,16 @@ export function HomePage() {
                             )}
                           </Link>
                         </td>
-                        <td className="py-2.5 text-center text-slate-300 score-num">{row.played}</td>
-                        <td className="py-2.5 text-center text-slate-300 score-num">
+                        <td className="py-2.5 px-1.5 text-center text-slate-300 score-num">{row.played}</td>
+                        <td className="py-2.5 px-1.5 text-center text-slate-300 score-num">{row.won}</td>
+                        <td className="py-2.5 px-1.5 text-center text-slate-300 score-num">{row.drawn}</td>
+                        <td className="py-2.5 px-1.5 text-center text-slate-300 score-num">{row.lost}</td>
+                        <td className="py-2.5 px-1.5 text-center text-slate-400 score-num">{row.goals_for}</td>
+                        <td className="py-2.5 px-1.5 text-center text-slate-400 score-num">{row.goals_against}</td>
+                        <td className="py-2.5 px-1.5 text-center text-slate-200 font-semibold score-num">
                           {row.goal_difference > 0 ? `+${row.goal_difference}` : row.goal_difference}
                         </td>
-                        <td className="py-2.5 text-center text-slate-400 score-num">
-                          {row.card_points}
-                        </td>
-                        <td className="py-2.5 text-right font-extrabold text-teal-300 score-num">
+                        <td className="py-2.5 pl-1.5 text-right font-extrabold text-teal-300 score-num">
                           {row.points}
                         </td>
                       </tr>

@@ -156,9 +156,11 @@ def _find_or_create_global_player(
     default_position: str = "MID",
 ) -> tuple[Player, bool]:
     """Return (player, created). Matches by phone first, then name+house_name."""
-    clean_name = name.strip()
-    clean_house = house_name.strip()
+    clean_name = name.strip()[:120]
+    clean_house = house_name.strip()[:150]
     clean_phone = _normalize_phone(phone)
+    if clean_phone:
+        clean_phone = clean_phone[:40]
     pos = _normalize_position(default_position)
 
     existing: Optional[Player] = None
@@ -562,10 +564,24 @@ async def import_players_spreadsheet(
             text_data = raw_bytes.decode("latin-1")
         reader = csv.DictReader(io.StringIO(text_data))
         for r in reader:
-            rows_dicts.append({str(k or "").strip().lower(): str(v or "").strip() for k, v in r.items()})
+            row_map: Dict[str, str] = {}
+            for k, v in r.items():
+                if k is None:
+                    continue
+                val = ",".join(str(x) for x in v) if isinstance(v, list) else str(v or "")
+                row_map[str(k).strip().lower()] = val.strip()
+            rows_dicts.append(row_map)
     elif filename.endswith(".xlsx") or filename.endswith(".xlsm"):
-        wb = load_workbook(filename=io.BytesIO(raw_bytes), data_only=True)
+        try:
+            wb = load_workbook(filename=io.BytesIO(raw_bytes), data_only=True)
+        except Exception as exc:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Could not read Excel file. Please save as a valid .xlsx or .csv file ({exc})",
+            )
         ws = wb.active
+        if ws is None:
+            raise HTTPException(status_code=400, detail="Excel workbook has no active sheet")
         iter_rows = list(ws.iter_rows(values_only=True))
         if not iter_rows:
             raise HTTPException(status_code=400, detail="Excel file is empty")
@@ -610,10 +626,10 @@ async def import_players_spreadsheet(
             skipped_rows += 1
             continue
 
-        house_name = pick(row, ["house_name", "house", "address"])
+        house_name = pick(row, ["house_name", "house", "address"])[:150]
         phone = pick(row, ["phone", "phone_number", "mobile", "contact"])
-        team_name = pick(row, ["team_name", "team", "club"])
-        group_name = pick(row, ["group_name", "group"]) or "Group A"
+        team_name = pick(row, ["team_name", "team", "club"])[:120]
+        group_name = (pick(row, ["group_name", "group"]) or "Group A")[:40]
         position = _normalize_position(pick(row, ["position", "pos"]))
         jersey_raw = pick(row, ["jersey_number", "jersey", "number", "no", "#"])
         jersey_number: Optional[int] = None
@@ -628,6 +644,7 @@ async def import_players_spreadsheet(
         # Clean float-like phone numbers from Excel (e.g. 9876543210.0)
         if phone.endswith(".0") and phone[:-2].isdigit():
             phone = phone[:-2]
+        phone = phone[:40]
 
         player, was_created = _find_or_create_global_player(
             db,
@@ -647,6 +664,8 @@ async def import_players_spreadsheet(
             if not team:
                 if auto_create_teams:
                     short_base = "".join(ch for ch in team_name.upper() if ch.isalnum())[:3] or "TM"
+                    if len(short_base) < 2:
+                        short_base = f"{short_base}F"
                     team = Team(
                         season_id=season_id,
                         name=team_name.strip(),

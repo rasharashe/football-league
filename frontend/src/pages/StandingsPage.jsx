@@ -40,7 +40,7 @@ export function StandingsPage() {
         if (!active) return;
         setGroups(gr);
         setKnockoutMatches(matches.filter((m) => m.stage === 'SEMI_FINAL' || m.stage === 'FINAL'));
-        setScorers(sc);
+        setScorers(sc.filter((p) => p.goals > 0));
       } catch (e) {
         console.error(e);
       } finally {
@@ -88,7 +88,7 @@ export function StandingsPage() {
               tab === 'scorers' ? 'bg-teal-400 text-[#082038]' : 'text-slate-300 hover:text-white'
             }`}
           >
-            Top Scorers &amp; Cards
+            Top Scorers
           </button>
         </div>
       </div>
@@ -125,18 +125,14 @@ export function StandingsPage() {
                         <tr className="border-b border-slate-800 bg-slate-950/50 text-slate-400 text-[11px] uppercase tracking-wider">
                           <th className="py-2.5 pl-4 pr-2 text-left">#</th>
                           <th className="py-2.5 px-2 text-left">Team</th>
-                          <th className="py-2.5 px-2 text-center">P</th>
-                          <th className="py-2.5 px-2 text-center">W</th>
-                          <th className="py-2.5 px-2 text-center">D</th>
-                          <th className="py-2.5 px-2 text-center">L</th>
-                          <th className="py-2.5 px-2 text-center hidden sm:table-cell">GF</th>
-                          <th className="py-2.5 px-2 text-center hidden sm:table-cell">GA</th>
-                          <th className="py-2.5 px-2 text-center">GD</th>
-                          <th className="py-2.5 px-2 text-center" title="Yellow Cards (-1 pt each)">YC</th>
-                          <th className="py-2.5 px-2 text-center" title="Red Cards (-3 pts each)">RC</th>
-                          <th className="py-2.5 px-2 text-center" title="Card Score: Yellow = -1, Red = -3">Card Pts</th>
-                          <th className="py-2.5 px-2 text-center" title="Total Cards">Cards</th>
-                          <th className="py-2.5 pl-2 pr-4 text-right">Pts</th>
+                          <th className="py-2.5 px-2 text-center" title="Matches Played">P</th>
+                          <th className="py-2.5 px-2 text-center" title="Wins">W</th>
+                          <th className="py-2.5 px-2 text-center" title="Draws">D</th>
+                          <th className="py-2.5 px-2 text-center" title="Losses">L</th>
+                          <th className="py-2.5 px-2 text-center" title="Goals Scored">GF</th>
+                          <th className="py-2.5 px-2 text-center" title="Goals Conceded">GA</th>
+                          <th className="py-2.5 px-2 text-center" title="Goal Difference">GD</th>
+                          <th className="py-2.5 pl-2 pr-4 text-right" title="Points">Pts</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-800/80">
@@ -181,22 +177,14 @@ export function StandingsPage() {
                             <td className="py-3 px-2 text-center text-slate-300 score-num">{row.won}</td>
                             <td className="py-3 px-2 text-center text-slate-300 score-num">{row.drawn}</td>
                             <td className="py-3 px-2 text-center text-slate-300 score-num">{row.lost}</td>
-                            <td className="py-3 px-2 text-center text-slate-400 score-num hidden sm:table-cell">
+                            <td className="py-3 px-2 text-center text-slate-400 score-num">
                               {row.goals_for}
                             </td>
-                            <td className="py-3 px-2 text-center text-slate-400 score-num hidden sm:table-cell">
+                            <td className="py-3 px-2 text-center text-slate-400 score-num">
                               {row.goals_against}
                             </td>
                             <td className="py-3 px-2 text-center font-semibold text-slate-200 score-num">
                               {row.goal_difference > 0 ? `+${row.goal_difference}` : row.goal_difference}
-                            </td>
-                            <td className="py-3 px-2 text-center text-amber-400 score-num">{row.yellow_cards}</td>
-                            <td className="py-3 px-2 text-center text-rose-400 score-num">{row.red_cards}</td>
-                            <td className="py-3 px-2 text-center font-semibold text-slate-200 score-num">
-                              {row.card_points}
-                            </td>
-                            <td className="py-3 px-2 text-center text-slate-400 score-num">
-                              {row.total_cards}
                             </td>
                             <td className="py-3 pl-2 pr-4 text-right font-black text-teal-300 text-base score-num">
                               {row.points}
@@ -242,7 +230,7 @@ export function StandingsPage() {
         <div className="rounded-2xl border border-slate-800 bg-slate-900/80 overflow-hidden">
           {scorers.length === 0 ? (
             <div className="p-8 text-center text-xs text-slate-400">
-              No goals or cards recorded yet in this season.
+              No goals scored yet in this season.
             </div>
           ) : (
             <table className="w-full text-xs sm:text-sm">
@@ -251,9 +239,7 @@ export function StandingsPage() {
                   <th className="py-3 pl-4 pr-2 text-left">#</th>
                   <th className="py-3 px-2 text-left">Player</th>
                   <th className="py-3 px-2 text-left">Team</th>
-                  <th className="py-3 px-2 text-center">Goals</th>
-                  <th className="py-3 px-2 text-center">YC</th>
-                  <th className="py-3 pr-4 pl-2 text-center">RC</th>
+                  <th className="py-3 pr-4 pl-2 text-right">Goals</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/80">
@@ -271,11 +257,9 @@ export function StandingsPage() {
                         {p.team_name}
                       </Link>
                     </td>
-                    <td className="py-3 px-2 text-center font-extrabold text-teal-300 score-num">
-                      {p.goals}
+                    <td className="py-3 pr-4 pl-2 text-right font-extrabold text-teal-300 score-num">
+                      ⚽ {p.goals}
                     </td>
-                    <td className="py-3 px-2 text-center text-amber-400 score-num">{p.yellow_cards}</td>
-                    <td className="py-3 pr-4 pl-2 text-center text-rose-400 score-num">{p.red_cards}</td>
                   </tr>
                 ))}
               </tbody>

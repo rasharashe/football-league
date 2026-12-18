@@ -997,13 +997,15 @@ export function AdminDashboardPage() {
             <h3 className="text-xs font-bold uppercase tracking-widest text-slate-300">
               Scheduled &amp; Played Matches ({matches.length}) — Tap Card for Live Console
             </h3>
-            <div className="grid gap-3 md:grid-cols-2">
+            <div className="grid gap-4 md:grid-cols-2 items-stretch">
               {matches.map((m) => {
                 const isEditing = editingMatch?.id === m.id;
                 return (
-                  <div key={m.id} className="space-y-2">
-                    <MatchCard match={m} adminLink />
-                    <div className="flex items-center justify-end gap-3 px-1">
+                  <div key={m.id} className="flex flex-col gap-2">
+                    <div className="flex-1 flex flex-col">
+                      <MatchCard match={m} adminLink />
+                    </div>
+                    <div className="flex items-center justify-end gap-3 px-1 shrink-0">
                       <button
                         type="button"
                         onClick={() => (isEditing ? setEditingMatch(null) : startEditMatch(m))}
@@ -2195,11 +2197,9 @@ export function AdminDashboardPage() {
                           <th className="py-2 text-center">W</th>
                           <th className="py-2 text-center">D</th>
                           <th className="py-2 text-center">L</th>
+                          <th className="py-2 text-center">GF</th>
+                          <th className="py-2 text-center">GA</th>
                           <th className="py-2 text-center">GD</th>
-                          <th className="py-2 text-center">YC</th>
-                          <th className="py-2 text-center">RC</th>
-                          <th className="py-2 text-center">Card Pts</th>
-                          <th className="py-2 text-center">Cards</th>
                           <th className="py-2 text-right">Pts</th>
                         </tr>
                       </thead>
@@ -2229,15 +2229,11 @@ export function AdminDashboardPage() {
                             <td className="py-2 text-center">{r.won}</td>
                             <td className="py-2 text-center">{r.drawn}</td>
                             <td className="py-2 text-center">{r.lost}</td>
+                            <td className="py-2 text-center text-slate-400">{r.goals_for}</td>
+                            <td className="py-2 text-center text-slate-400">{r.goals_against}</td>
                             <td className="py-2 text-center">
                               {r.goal_difference > 0 ? `+${r.goal_difference}` : r.goal_difference}
                             </td>
-                            <td className="py-2 text-center text-amber-400">{r.yellow_cards}</td>
-                            <td className="py-2 text-center text-rose-400">{r.red_cards}</td>
-                            <td className="py-2 text-center font-semibold text-slate-200">
-                              {r.card_points}
-                            </td>
-                            <td className="py-2 text-center">{r.total_cards}</td>
                             <td className="py-2 text-right font-bold text-emerald-400">
                               {r.points}
                             </td>
