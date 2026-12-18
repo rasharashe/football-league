@@ -239,8 +239,6 @@ export function HomePage() {
                       <th className="py-2 px-1.5 text-center">W</th>
                       <th className="py-2 px-1.5 text-center">D</th>
                       <th className="py-2 px-1.5 text-center">L</th>
-                      <th className="py-2 px-1.5 text-center">GF</th>
-                      <th className="py-2 px-1.5 text-center">GA</th>
                       <th className="py-2 px-1.5 text-center">GD</th>
                       <th className="py-2 pl-1.5 text-right">Pts</th>
                     </tr>
@@ -278,8 +276,6 @@ export function HomePage() {
                         <td className="py-2.5 px-1.5 text-center text-slate-300 score-num">{row.won}</td>
                         <td className="py-2.5 px-1.5 text-center text-slate-300 score-num">{row.drawn}</td>
                         <td className="py-2.5 px-1.5 text-center text-slate-300 score-num">{row.lost}</td>
-                        <td className="py-2.5 px-1.5 text-center text-slate-400 score-num">{row.goals_for}</td>
-                        <td className="py-2.5 px-1.5 text-center text-slate-400 score-num">{row.goals_against}</td>
                         <td className="py-2.5 px-1.5 text-center text-slate-200 font-semibold score-num">
                           {row.goal_difference > 0 ? `+${row.goal_difference}` : row.goal_difference}
                         </td>

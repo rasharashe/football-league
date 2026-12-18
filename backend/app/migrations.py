@@ -33,15 +33,18 @@ def run_startup_migrations(engine: Engine) -> None:
             if "default_position" not in player_cols:
                 conn.execute(text("ALTER TABLE players ADD COLUMN default_position VARCHAR(20) NOT NULL DEFAULT 'MID'"))
 
-            # Ensure legacy PostgreSQL players.position is nullable even if team_id was already dropped
-            if is_postgres and "position" in player_cols:
-                conn.execute(
-                    text(
-                        "UPDATE players SET default_position = COALESCE(NULLIF(position, ''), 'MID') WHERE position IS NOT NULL AND (default_position IS NULL OR default_position = 'MID')"
+            # Ensure legacy PostgreSQL players.position / team_id / jersey_number columns are migrated & cleaned up
+            if is_postgres:
+                if "position" in player_cols:
+                    conn.execute(
+                        text(
+                            "UPDATE players SET default_position = COALESCE(NULLIF(position, ''), 'MID') WHERE position IS NOT NULL AND (default_position IS NULL OR default_position = 'MID')"
+                        )
                     )
-                )
-                conn.execute(text("ALTER TABLE players ALTER COLUMN position DROP NOT NULL"))
-                conn.execute(text("ALTER TABLE players ALTER COLUMN position SET DEFAULT 'MID'"))
+                    conn.execute(text("ALTER TABLE players ALTER COLUMN position DROP NOT NULL"))
+                    conn.execute(text("ALTER TABLE players ALTER COLUMN position SET DEFAULT 'MID'"))
+                if "team_id" in player_cols:
+                    conn.execute(text("ALTER TABLE players ALTER COLUMN team_id DROP NOT NULL"))
 
             # Legacy schema had players.team_id directly; migrate those assignments to team_players
             if "team_id" in player_cols and "team_players" in table_names:
@@ -73,15 +76,9 @@ def run_startup_migrations(engine: Engine) -> None:
                         )
 
                 if is_postgres:
-                    if "position" in player_cols:
-                        conn.execute(
-                            text(
-                                "UPDATE players SET default_position = COALESCE(NULLIF(position, ''), 'MID') WHERE position IS NOT NULL"
-                            )
-                        )
-                        conn.execute(text("ALTER TABLE players ALTER COLUMN position DROP NOT NULL"))
-                        conn.execute(text("ALTER TABLE players ALTER COLUMN position SET DEFAULT 'MID'"))
-                    conn.execute(text("ALTER TABLE players ALTER COLUMN team_id DROP NOT NULL"))
+                    conn.execute(text("ALTER TABLE players DROP COLUMN IF EXISTS position"))
+                    conn.execute(text("ALTER TABLE players DROP COLUMN IF EXISTS jersey_number"))
+                    conn.execute(text("ALTER TABLE players DROP COLUMN IF EXISTS team_id CASCADE"))
                 else:
                     # SQLite doesn't support DROP NOT NULL directly; rebuild players without team_id
                     conn.execute(text("PRAGMA foreign_keys=OFF"))
