@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Calendar, CalendarDays, ChevronRight, Flame, Award, Trophy } from 'lucide-react';
 import { api } from '../api';
@@ -13,8 +13,14 @@ export function HomePage() {
   const [matches, setMatches] = useState([]);
   const [groupedStandings, setGroupedStandings] = useState([]);
   const [activeGroupIdx, setActiveGroupIdx] = useState(0);
+  const userPickedGroupRef = useRef(false);
   const [scorers, setScorers] = useState([]);
   const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    userPickedGroupRef.current = false;
+    setActiveGroupIdx(0);
+  }, [selectedSeasonId]);
 
   useEffect(() => {
     if (!selectedSeasonId) return;
@@ -29,6 +35,12 @@ export function HomePage() {
         if (!active) return;
         setMatches(mAll);
         setGroupedStandings(grouped);
+        if (!userPickedGroupRef.current) {
+          const liveIdx = grouped.findIndex((g) => g.rows.some((r) => r.is_playing_live));
+          if (liveIdx !== -1) {
+            setActiveGroupIdx(liveIdx);
+          }
+        }
         setScorers(sc.filter((p) => p.goals > 0));
       } catch (e) {
         console.error(e);
@@ -177,20 +189,29 @@ export function HomePage() {
                 <div className="flex items-center gap-2">
                   {groupedStandings.length > 1 && (
                     <div className="inline-flex rounded-lg bg-slate-950 p-0.5 border border-slate-800">
-                      {groupedStandings.map((g, idx) => (
-                        <button
-                          key={g.group_name}
-                          type="button"
-                          onClick={() => setActiveGroupIdx(idx)}
-                          className={`rounded-md px-2.5 py-1 text-[11px] font-bold transition ${
-                            (activeGroupIdx === idx || (!groupedStandings[activeGroupIdx] && idx === 0))
-                              ? 'bg-teal-400 text-[#082038]'
-                              : 'text-slate-300 hover:text-white'
-                          }`}
-                        >
-                          {g.group_name}
-                        </button>
-                      ))}
+                      {groupedStandings.map((g, idx) => {
+                        const hasLive = g.rows.some((r) => r.is_playing_live);
+                        return (
+                          <button
+                            key={g.group_name}
+                            type="button"
+                            onClick={() => {
+                              setActiveGroupIdx(idx);
+                              userPickedGroupRef.current = true;
+                            }}
+                            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-bold transition ${
+                              (activeGroupIdx === idx || (!groupedStandings[activeGroupIdx] && idx === 0))
+                                ? 'bg-teal-400 text-[#082038]'
+                                : 'text-slate-300 hover:text-white'
+                            }`}
+                          >
+                            {hasLive && (
+                              <span className="h-1.5 w-1.5 rounded-full bg-rose-500 animate-pulse" />
+                            )}
+                            {g.group_name}
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
                   <Link
