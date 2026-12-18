@@ -71,6 +71,7 @@ def serialize_match(match: Match, db: Optional[Session] = None) -> MatchOut:
         stage=match.stage or "GROUP",
         venue=match.venue,
         kickoff_at=match.kickoff_at,
+        time_tba=bool(getattr(match, "time_tba", False)),
         status=match.status,
         home_score=match.home_score,
         away_score=match.away_score,

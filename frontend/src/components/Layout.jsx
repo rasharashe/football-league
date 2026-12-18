@@ -43,7 +43,7 @@ export function Layout({ children }) {
                 )}
               </div>
               <p className="text-[11px] text-teal-300 font-semibold truncate">
-                Focus Kaithakkund • {selectedSeason?.name || 'Season 5'}
+                Focus Kaithakkund{selectedSeason?.name ? ` • ${selectedSeason.name}` : ''}
               </p>
             </div>
           </Link>

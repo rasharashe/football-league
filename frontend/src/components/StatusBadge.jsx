@@ -1,4 +1,4 @@
-export function StatusBadge({ status, kickoffAt }) {
+export function StatusBadge({ status, kickoffAt, timeTba = false }) {
   if (status === 'FIRST_HALF') {
     return (
       <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/15 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-rose-400 ring-1 ring-rose-500/40">
@@ -30,7 +30,9 @@ export function StatusBadge({ status, kickoffAt }) {
     );
   }
 
-  const timeLabel = kickoffAt
+  const timeLabel = timeTba
+    ? 'Time TBA'
+    : kickoffAt
     ? new Date(kickoffAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     : 'Scheduled';
   return (

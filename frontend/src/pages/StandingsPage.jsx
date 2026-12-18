@@ -22,7 +22,13 @@ export function StandingsPage() {
   }, [searchParams]);
 
   useEffect(() => {
-    if (!selectedSeasonId) return;
+    if (!selectedSeasonId) {
+      setGroups([]);
+      setKnockoutMatches([]);
+      setScorers([]);
+      setLoading(false);
+      return;
+    }
     let active = true;
     async function load() {
       try {
@@ -58,7 +64,7 @@ export function StandingsPage() {
         <div>
           <h2 className="text-xl font-extrabold text-white flex items-center gap-2">
             <Trophy className="h-5 w-5 text-amber-400" />
-            {selectedSeason?.name || 'Season 5'} Standings
+            {selectedSeason?.name ? `${selectedSeason.name} ` : ''}Standings
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
             Top 2 teams from each group qualify for the Semi-Finals.

@@ -109,6 +109,7 @@ class Match(Base):
     stage = Column(String(30), nullable=False, default="GROUP")  # GROUP | SEMI_FINAL | FINAL
     venue = Column(String(150), nullable=False, default="Focus Club Ground")
     kickoff_at = Column(DateTime(timezone=True), nullable=False, default=utc_now)
+    time_tba = Column(Boolean, nullable=False, default=False)
     status = Column(String(20), nullable=False, default="SCHEDULED", index=True)
     home_score = Column(Integer, nullable=False, default=0)
     away_score = Column(Integer, nullable=False, default=0)

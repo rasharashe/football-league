@@ -13,7 +13,11 @@ export function FixturesPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (!selectedSeasonId) return;
+    if (!selectedSeasonId) {
+      setMatches([]);
+      setLoading(false);
+      return;
+    }
     let active = true;
     async function load() {
       try {
@@ -57,7 +61,7 @@ export function FixturesPage() {
           </Link>
           <h2 className="text-xl font-extrabold text-white flex items-center gap-2">
             <CalendarDays className="h-5 w-5 text-teal-400" />
-            {selectedSeason?.name || 'Season 5'} — All Fixtures
+            {selectedSeason?.name ? `${selectedSeason.name} — ` : ''}All Fixtures
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
             Complete tournament schedule, live scores, and final results.

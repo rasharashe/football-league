@@ -31,6 +31,7 @@ from ..models import (
     TeamPlayer,
 )
 from ..schemas import (
+    AutoScheduleRequest,
     BulkImportResult,
     CarryOverTeamsRequest,
     GlobalPlayerCreate,
@@ -89,6 +90,64 @@ def _normalize_phone(phone: Optional[str]) -> Optional[str]:
     return cleaned or None
 
 
+def _normalize_position(raw: Optional[str]) -> str:
+    if not raw:
+        return "MID"
+    cleaned = " ".join(str(raw).strip().upper().replace("-", " ").replace("_", " ").split())
+    exact_map = {
+        "GK": "GK",
+        "GOALKEEPER": "GK",
+        "GOAL KEEPER": "GK",
+        "KEEPER": "GK",
+        "GOALIE": "GK",
+        "G": "GK",
+        "DEF": "DEF",
+        "DEFENDER": "DEF",
+        "DEFENCE": "DEF",
+        "DEFENSE": "DEF",
+        "CB": "DEF",
+        "LB": "DEF",
+        "RB": "DEF",
+        "FB": "DEF",
+        "WB": "DEF",
+        "SW": "DEF",
+        "D": "DEF",
+        "MID": "MID",
+        "MIDFIELDER": "MID",
+        "MIDFIELD": "MID",
+        "CM": "MID",
+        "CDM": "MID",
+        "CAM": "MID",
+        "LM": "MID",
+        "RM": "MID",
+        "MF": "MID",
+        "M": "MID",
+        "FWD": "FWD",
+        "FORWARD": "FWD",
+        "STRIKER": "FWD",
+        "ATTACKER": "FWD",
+        "ATTACK": "FWD",
+        "ST": "FWD",
+        "CF": "FWD",
+        "LW": "FWD",
+        "RW": "FWD",
+        "WINGER": "FWD",
+        "FW": "FWD",
+        "F": "FWD",
+    }
+    if cleaned in exact_map:
+        return exact_map[cleaned]
+    if "GOAL" in cleaned or "KEEP" in cleaned:
+        return "GK"
+    if "FORW" in cleaned or "STRIK" in cleaned or "ATTACK" in cleaned or "WING" in cleaned:
+        return "FWD"
+    if "DEFEN" in cleaned:
+        return "DEF"
+    if "MID" in cleaned:
+        return "MID"
+    return "MID"
+
+
 def _find_or_create_global_player(
     db: Session,
     name: str,
@@ -100,7 +159,7 @@ def _find_or_create_global_player(
     clean_name = name.strip()
     clean_house = house_name.strip()
     clean_phone = _normalize_phone(phone)
-    pos = default_position.upper() if default_position and default_position.upper() in VALID_POSITIONS else "MID"
+    pos = _normalize_position(default_position)
 
     existing: Optional[Player] = None
     if clean_phone:
@@ -147,9 +206,7 @@ def _assign_player_to_team(
     jersey_number: Optional[int] = None,
     position: Optional[str] = None,
 ) -> TeamPlayer:
-    pos = (position or player.default_position or "MID").upper()
-    if pos not in VALID_POSITIONS:
-        pos = "MID"
+    pos = _normalize_position(position or player.default_position or "MID")
 
     entry = (
         db.query(TeamPlayer)
@@ -557,8 +614,7 @@ async def import_players_spreadsheet(
         phone = pick(row, ["phone", "phone_number", "mobile", "contact"])
         team_name = pick(row, ["team_name", "team", "club"])
         group_name = pick(row, ["group_name", "group"]) or "Group A"
-        pos_raw = pick(row, ["position", "pos"]).upper()
-        position = pos_raw if pos_raw in VALID_POSITIONS else "MID"
+        position = _normalize_position(pick(row, ["position", "pos"]))
         jersey_raw = pick(row, ["jersey_number", "jersey", "number", "no", "#"])
         jersey_number: Optional[int] = None
         if jersey_raw:
@@ -757,14 +813,29 @@ async def create_match(payload: MatchCreate, db: Session = Depends(get_db)):
     if not home or not away:
         raise HTTPException(status_code=400, detail="Both teams must belong to the selected season")
 
+    time_tba = payload.time_tba or payload.kickoff_at is None
+    kickoff_at = payload.kickoff_at
+    if kickoff_at is None:
+        latest = (
+            db.query(Match)
+            .filter(Match.season_id == payload.season_id)
+            .order_by(Match.kickoff_at.desc())
+            .first()
+        )
+        base_dt = latest.kickoff_at if latest else datetime.now(timezone.utc)
+        if base_dt.tzinfo is None:
+            base_dt = base_dt.replace(tzinfo=timezone.utc)
+        kickoff_at = base_dt + timedelta(minutes=1)
+
     match = Match(
         season_id=payload.season_id,
         home_team_id=payload.home_team_id,
         away_team_id=payload.away_team_id,
         matchday=payload.matchday,
         stage=payload.stage,
-        venue=payload.venue.strip(),
-        kickoff_at=payload.kickoff_at,
+        venue=payload.venue.strip() or "Focus Club Turf",
+        kickoff_at=kickoff_at,
+        time_tba=time_tba,
         notes=payload.notes,
         status="SCHEDULED",
     )
@@ -773,6 +844,234 @@ async def create_match(payload: MatchCreate, db: Session = Depends(get_db)):
     full_match = get_match_with_relations(db, match.id)
     await _broadcast_update("match_updated", season_id=match.season_id, match_id=match.id)
     return serialize_match(full_match, db)
+
+
+def _round_robin_pairings(team_ids: List[int], double_round: bool = False) -> List[tuple[int, int]]:
+    """Generate balanced round-robin home/away pairings for one group."""
+    ids = list(team_ids)
+    if len(ids) < 2:
+        return []
+    has_bye = len(ids) % 2 == 1
+    if has_bye:
+        ids.append(-1)
+    n = len(ids)
+    half = n // 2
+    pairings: List[tuple[int, int]] = []
+    rotating = ids[1:]
+    fixed = ids[0]
+    for r_idx in range(n - 1):
+        arr = [fixed] + rotating
+        for i in range(half):
+            t1, t2 = arr[i], arr[n - 1 - i]
+            if t1 == -1 or t2 == -1:
+                continue
+            if (r_idx + i) % 2 == 0:
+                pairings.append((t1, t2))
+            else:
+                pairings.append((t2, t1))
+        rotating = [rotating[-1]] + rotating[:-1]
+
+    if double_round:
+        pairings.extend([(away, home) for home, away in pairings])
+    return pairings
+
+
+def _schedule_alternating_max_gap(
+    group_pairings: Dict[str, List[tuple[int, int]]],
+) -> List[tuple[str, int, int, int]]:
+    """
+    Order matches into sets alternating across groups (e.g. Set 1: A, B; Set 2: A, B...)
+    while maximizing the minimum gap between matches for every team.
+    Returns list of (group_name, set_number, home_team_id, away_team_id).
+    """
+    group_names = sorted(k for k, v in group_pairings.items() if v)
+    if not group_names:
+        return []
+
+    # Build deterministic alternating group sequence per set
+    remaining_counts = {g: len(group_pairings[g]) for g in group_names}
+    slot_specs: List[tuple[str, int]] = []  # (group_name, set_number)
+    set_num = 1
+    while any(remaining_counts[g] > 0 for g in group_names):
+        added_in_set = False
+        for g in group_names:
+            if remaining_counts[g] > 0:
+                slot_specs.append((g, set_num))
+                remaining_counts[g] -= 1
+                added_in_set = True
+        if added_in_set:
+            set_num += 1
+
+    # Flatten all candidate matches indexed per group
+    group_pools: Dict[str, List[tuple[int, int]]] = {
+        g: list(group_pairings[g]) for g in group_names
+    }
+
+    # Beam search state: (neg_min_gap, neg_back_to_back_count, neg_total_gap, chosen_indices_per_group, last_slot_map, ordered_list)
+    initial_chosen = {g: frozenset() for g in group_names}
+    beam = [
+        (
+            0,      # back-to-back penalty count (lower is better)
+            9999,   # worst min-gap seen (higher is better)
+            0,      # sum of gaps (higher is better)
+            initial_chosen,
+            {},     # team_id -> last_slot_idx
+            [],     # [(group_name, set_num, h, a)]
+        )
+    ]
+
+    BEAM_WIDTH = 36
+    for slot_idx, (g_name, s_num) in enumerate(slot_specs):
+        pool = group_pools[g_name]
+        next_beam = []
+        seen_signatures = set()
+
+        for b2b_cnt, min_gap_seen, sum_gap, chosen_map, last_slot, ordered in beam:
+            used_set = chosen_map[g_name]
+            candidates = []
+            for m_idx, (h, a) in enumerate(pool):
+                if m_idx in used_set:
+                    continue
+                gh = (slot_idx - last_slot[h]) if h in last_slot else 100
+                ga = (slot_idx - last_slot[a]) if a in last_slot else 100
+                mg = min(gh, ga)
+                is_b2b = 1 if mg <= 1 else 0
+                # Cap freshness bonus at len(pool)*len(group_names) so sum_gap stays balanced
+                capped_sum = min(gh, 20) + min(ga, 20)
+                candidates.append((is_b2b, -mg, -capped_sum, m_idx, h, a, mg, capped_sum))
+
+            candidates.sort()
+            # Explore top few diverse choices from this beam node
+            for is_b2b, _, _, m_idx, h, a, mg, capped_sum in candidates[:4]:
+                new_chosen = dict(chosen_map)
+                new_chosen[g_name] = used_set | {m_idx}
+                new_last = dict(last_slot)
+                new_last[h] = slot_idx
+                new_last[a] = slot_idx
+                new_b2b = b2b_cnt + is_b2b
+                new_min_gap = min(min_gap_seen, mg)
+                new_sum = sum_gap + capped_sum
+
+                # Deduplicate states with same remaining set and recent team slots
+                sig = (
+                    tuple((gn, new_chosen[gn]) for gn in group_names),
+                    tuple(sorted((t, sl) for t, sl in new_last.items())),
+                )
+                if sig in seen_signatures:
+                    continue
+                seen_signatures.add(sig)
+
+                next_beam.append(
+                    (
+                        new_b2b,
+                        new_min_gap,
+                        new_sum,
+                        new_chosen,
+                        new_last,
+                        ordered + [(g_name, s_num, h, a)],
+                    )
+                )
+
+        # Rank best states: fewest back-to-backs -> largest worst-case min gap -> highest total rest
+        next_beam.sort(key=lambda st: (st[0], -st[1], -st[2]))
+        beam = next_beam[:BEAM_WIDTH]
+
+    return beam[0][5] if beam else []
+
+
+@router.post("/seasons/{season_id}/generate-schedule", response_model=List[MatchOut])
+async def generate_group_schedule(
+    season_id: int,
+    payload: AutoScheduleRequest,
+    db: Session = Depends(get_db),
+):
+    season = db.query(Season).filter(Season.id == season_id).first()
+    if not season:
+        raise HTTPException(status_code=404, detail="Season not found")
+
+    teams = (
+        db.query(Team)
+        .filter(Team.season_id == season_id)
+        .order_by(Team.group_name.asc(), Team.id.asc())
+        .all()
+    )
+    grouped_teams: Dict[str, List[Team]] = {}
+    for t in teams:
+        g = t.group_name or "Group A"
+        grouped_teams.setdefault(g, []).append(t)
+
+    active_groups = {g: tlist for g, tlist in grouped_teams.items() if len(tlist) >= 2}
+    if not active_groups:
+        raise HTTPException(
+            status_code=400,
+            detail="Need at least one group with 2 or more teams to create a schedule",
+        )
+
+    existing_group_matches = (
+        db.query(Match)
+        .filter(Match.season_id == season_id, Match.stage == "GROUP")
+        .all()
+    )
+    if existing_group_matches and not payload.replace_existing_group_matches:
+        raise HTTPException(
+            status_code=400,
+            detail="Group stage matches already exist. Check 'Replace existing scheduled matches' to regenerate.",
+        )
+
+    existing_pairings = set()
+    if payload.replace_existing_group_matches:
+        for em in existing_group_matches:
+            if em.status == "SCHEDULED":
+                db.delete(em)
+            else:
+                pair_key = (min(em.home_team_id, em.away_team_id), max(em.home_team_id, em.away_team_id))
+                existing_pairings.add(pair_key)
+        db.flush()
+
+    group_pairings: Dict[str, List[tuple[int, int]]] = {}
+    for g_name, g_teams in sorted(active_groups.items()):
+        pairs = _round_robin_pairings([t.id for t in g_teams], double_round=payload.double_round_robin)
+        if existing_pairings and not payload.double_round_robin:
+            pairs = [
+                (h, a)
+                for (h, a) in pairs
+                if (min(h, a), max(h, a)) not in existing_pairings
+            ]
+        if pairs:
+            group_pairings[g_name] = pairs
+
+    ordered_slots = _schedule_alternating_max_gap(group_pairings)
+    if not ordered_slots:
+        raise HTTPException(status_code=400, detail="No new group matches to schedule")
+
+    time_tba = payload.start_at is None
+    base_dt = payload.start_at or datetime.now(timezone.utc)
+    if base_dt.tzinfo is None:
+        base_dt = base_dt.replace(tzinfo=timezone.utc)
+    step_delta = timedelta(minutes=1) if time_tba else timedelta(minutes=payload.interval_minutes)
+
+    created_ids: List[int] = []
+    venue = payload.venue.strip() or "Focus Club Turf"
+    for idx, (g_name, set_num, home_id, away_id) in enumerate(ordered_slots):
+        match = Match(
+            season_id=season_id,
+            home_team_id=home_id,
+            away_team_id=away_id,
+            matchday=set_num,
+            stage="GROUP",
+            venue=venue,
+            kickoff_at=base_dt + (step_delta * idx),
+            time_tba=time_tba,
+            notes=g_name,
+            status="SCHEDULED",
+        )
+        db.add(match)
+        db.flush()
+        created_ids.append(match.id)
+
+    db.commit()
+    await _broadcast_update("match_updated", season_id=season_id)
+    return [serialize_match(get_match_with_relations(db, mid), db) for mid in created_ids]
 
 
 @router.post("/seasons/{season_id}/generate-semifinals", response_model=List[MatchOut])
@@ -832,7 +1131,19 @@ async def update_match(match_id: int, payload: MatchUpdate, db: Session = Depend
     if not match:
         raise HTTPException(status_code=404, detail="Match not found")
     data = payload.model_dump(exclude_unset=True)
+    if "home_team_id" in data and data["home_team_id"] is not None:
+        t = db.query(Team).filter(Team.id == data["home_team_id"], Team.season_id == match.season_id).first()
+        if not t:
+            raise HTTPException(status_code=400, detail="Home team must belong to this season")
+    if "away_team_id" in data and data["away_team_id"] is not None:
+        t = db.query(Team).filter(Team.id == data["away_team_id"], Team.season_id == match.season_id).first()
+        if not t:
+            raise HTTPException(status_code=400, detail="Away team must belong to this season")
+    if "venue" in data and data["venue"] is not None:
+        data["venue"] = data["venue"].strip() or "Focus Club Turf"
     for k, v in data.items():
+        if k == "kickoff_at" and v is None:
+            continue
         setattr(match, k, v)
     if match.home_team_id == match.away_team_id:
         raise HTTPException(status_code=400, detail="Home and away teams must be different")

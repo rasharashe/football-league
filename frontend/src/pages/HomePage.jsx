@@ -23,7 +23,13 @@ export function HomePage() {
   }, [selectedSeasonId]);
 
   useEffect(() => {
-    if (!selectedSeasonId) return;
+    if (!selectedSeasonId) {
+      setMatches([]);
+      setGroupedStandings([]);
+      setScorers([]);
+      setLoading(false);
+      return;
+    }
     let active = true;
     async function load() {
       try {
@@ -90,7 +96,7 @@ export function HomePage() {
             <LeagueLogo size="lg" />
             <div>
               <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-400/15 px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider text-teal-200 ring-1 ring-teal-300/30 mb-1.5">
-                Focus Kaithakkund • {selectedSeason?.name || 'Season 5'}
+                Focus Kaithakkund{selectedSeason?.name ? ` • ${selectedSeason.name}` : ''}
               </span>
               <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-white">
                 {selectedSeason?.league_name || 'Focus Football League'}

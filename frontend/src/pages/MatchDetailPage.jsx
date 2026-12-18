@@ -110,16 +110,18 @@ export function MatchDetailPage() {
             <span className="font-semibold text-slate-200">Matchday {match.matchday}</span>
             <span className="inline-flex items-center gap-1">
               <Calendar className="h-3.5 w-3.5" />
-              {new Date(match.kickoff_at).toLocaleString([], {
-                dateStyle: 'medium',
-                timeStyle: 'short',
-              })}
+              {match.time_tba
+                ? 'Time TBA'
+                : new Date(match.kickoff_at).toLocaleString([], {
+                    dateStyle: 'medium',
+                    timeStyle: 'short',
+                  })}
             </span>
             <span className="inline-flex items-center gap-1">
               <MapPin className="h-3.5 w-3.5" /> {match.venue}
             </span>
           </div>
-          <StatusBadge status={match.status} kickoffAt={match.kickoff_at} />
+          <StatusBadge status={match.status} kickoffAt={match.kickoff_at} timeTba={match.time_tba} />
         </div>
 
         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-4">

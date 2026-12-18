@@ -1,13 +1,36 @@
 from datetime import datetime
-from typing import List, Literal, Optional
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Annotated, List, Literal, Optional
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
+
+
+def normalize_position_value(v: object) -> str:
+    if v is None:
+        return "MID"
+    cleaned = " ".join(str(v).strip().upper().replace("-", " ").replace("_", " ").split())
+    exact = {
+        "GK": "GK", "GOALKEEPER": "GK", "GOAL KEEPER": "GK", "KEEPER": "GK", "GOALIE": "GK", "G": "GK",
+        "DEF": "DEF", "DEFENDER": "DEF", "DEFENCE": "DEF", "DEFENSE": "DEF", "CB": "DEF", "LB": "DEF", "RB": "DEF", "D": "DEF",
+        "MID": "MID", "MIDFIELDER": "MID", "MIDFIELD": "MID", "CM": "MID", "CDM": "MID", "CAM": "MID", "M": "MID",
+        "FWD": "FWD", "FORWARD": "FWD", "STRIKER": "FWD", "ATTACKER": "FWD", "ATTACK": "FWD", "ST": "FWD", "CF": "FWD", "LW": "FWD", "RW": "FWD", "F": "FWD",
+    }
+    if cleaned in exact:
+        return exact[cleaned]
+    if "GOAL" in cleaned or "KEEP" in cleaned:
+        return "GK"
+    if "FORW" in cleaned or "STRIK" in cleaned or "ATTACK" in cleaned or "WING" in cleaned:
+        return "FWD"
+    if "DEFEN" in cleaned:
+        return "DEF"
+    if "MID" in cleaned:
+        return "MID"
+    return cleaned
 
 
 MatchStatus = Literal["SCHEDULED", "FIRST_HALF", "HALF_TIME", "SECOND_HALF", "FULL_TIME"]
 MatchStage = Literal["GROUP", "SEMI_FINAL", "FINAL"]
 EventType = Literal["GOAL", "OWN_GOAL", "YELLOW_CARD", "RED_CARD"]
 HalfType = Literal["FIRST_HALF", "SECOND_HALF"]
-PlayerPosition = Literal["GK", "DEF", "MID", "FWD"]
+PlayerPosition = Annotated[Literal["GK", "DEF", "MID", "FWD"], BeforeValidator(normalize_position_value)]
 
 
 class SeasonBase(BaseModel):
@@ -191,6 +214,14 @@ class MatchEventOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class AutoScheduleRequest(BaseModel):
+    start_at: Optional[datetime] = None
+    interval_minutes: int = Field(60, ge=10, le=10080)
+    venue: str = Field("Focus Club Turf", max_length=150)
+    double_round_robin: bool = False
+    replace_existing_group_matches: bool = False
+
+
 class MatchCreate(BaseModel):
     season_id: int
     home_team_id: int
@@ -198,7 +229,8 @@ class MatchCreate(BaseModel):
     matchday: int = Field(1, ge=1)
     stage: MatchStage = "GROUP"
     venue: str = Field("Focus Club Ground", max_length=150)
-    kickoff_at: datetime
+    kickoff_at: Optional[datetime] = None
+    time_tba: bool = False
     notes: Optional[str] = None
 
 
@@ -209,6 +241,7 @@ class MatchUpdate(BaseModel):
     stage: Optional[MatchStage] = None
     venue: Optional[str] = None
     kickoff_at: Optional[datetime] = None
+    time_tba: Optional[bool] = None
     notes: Optional[str] = None
 
 
@@ -225,6 +258,7 @@ class MatchOut(BaseModel):
     stage: str = "GROUP"
     venue: str
     kickoff_at: datetime
+    time_tba: bool = False
     status: str
     home_score: int
     away_score: int

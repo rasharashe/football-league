@@ -8,6 +8,7 @@ from .models import AdminUser, Match, MatchEvent, Player, Season, Sponsor, Team,
 
 
 def seed_initial_data(db: Session) -> None:
+    """Provision only the environment-configured admin user. No dummy tournament data."""
     admin = db.query(AdminUser).filter(AdminUser.username == DEFAULT_ADMIN_USERNAME).first()
     if not admin:
         admin = AdminUser(
@@ -16,10 +17,17 @@ def seed_initial_data(db: Session) -> None:
             role="ADMIN",
         )
         db.add(admin)
-        db.flush()
+    else:
+        # Keep password synced with environment config on startup
+        admin.password_hash = hash_password(DEFAULT_ADMIN_PASSWORD)
+    db.commit()
+
+
+def seed_demo_data(db: Session) -> None:
+    """Test-only helper to populate Season 5 fixtures/teams/players for automated tests."""
+    seed_initial_data(db)
 
     if db.query(Season).count() > 0:
-        db.commit()
         return
 
     season5 = Season(

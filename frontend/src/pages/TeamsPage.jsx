@@ -13,6 +13,12 @@ export function TeamsPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (!id && !selectedSeasonId) {
+      setTeams([]);
+      setSelectedTeam(null);
+      setLoading(false);
+      return;
+    }
     let active = true;
     async function load() {
       setLoading(true);
@@ -132,7 +138,7 @@ export function TeamsPage() {
       <div>
         <h2 className="text-xl font-extrabold text-white flex items-center gap-2">
           <Users className="h-5 w-5 text-teal-400" />
-          {selectedSeason?.name || 'Season 5'} Teams
+          {selectedSeason?.name ? `${selectedSeason.name} ` : ''}Teams
         </h2>
         <p className="text-xs text-slate-400 mt-0.5">
           Tap any team to view its manager and player squad stats.

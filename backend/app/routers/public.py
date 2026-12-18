@@ -22,7 +22,7 @@ from ..standings import compute_grouped_standings, compute_standings
 router = APIRouter(prefix="/api/v1", tags=["public"])
 
 
-@router.get("/health")
+@router.api_route("/health", methods=["GET", "HEAD"])
 def health():
     return {"status": "ok"}
 

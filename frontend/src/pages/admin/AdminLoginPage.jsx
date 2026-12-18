@@ -6,7 +6,7 @@ import { useLeague } from '../../context/LeagueContext';
 export function AdminLoginPage() {
   const { login } = useLeague();
   const navigate = useNavigate();
-  const [username, setUsername] = useState('admin');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -53,7 +53,7 @@ export function AdminLoginPage() {
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white focus:border-emerald-500 focus:outline-none"
-              placeholder="admin"
+              placeholder="Enter admin username"
             />
           </div>
 
@@ -78,11 +78,6 @@ export function AdminLoginPage() {
             {submitting ? 'Signing in...' : 'Sign In to Admin'}
           </button>
         </form>
-
-        <div className="rounded-xl bg-slate-950/70 border border-slate-800/80 p-3 text-[11px] text-slate-400 text-center">
-          Default local setup credentials: <code className="text-emerald-400">admin</code> /{' '}
-          <code className="text-emerald-400">focus2026</code>
-        </div>
       </div>
     </div>
   );

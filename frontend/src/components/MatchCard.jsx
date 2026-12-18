@@ -27,11 +27,13 @@ export function MatchCard({ match, adminLink = false }) {
       (g.event_type === 'OWN_GOAL' && g.team_id === match.home_team.id)
   );
 
-  const dateStr = new Date(match.kickoff_at).toLocaleDateString([], {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-  });
+  const dateStr = match.time_tba
+    ? match.notes || 'Schedule TBA'
+    : new Date(match.kickoff_at).toLocaleDateString([], {
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+      });
 
   const targetUrl = adminLink ? `/admin/matches/${match.id}/live` : `/matches/${match.id}`;
   const stLabel = stageLabel(match.stage);
@@ -58,7 +60,7 @@ export function MatchCard({ match, adminLink = false }) {
           <span>•</span>
           <span className="truncate">{dateStr}</span>
         </div>
-        <StatusBadge status={match.status} kickoffAt={match.kickoff_at} />
+        <StatusBadge status={match.status} kickoffAt={match.kickoff_at} timeTba={match.time_tba} />
       </div>
 
       {/* Scoreboard Row */}

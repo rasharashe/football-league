@@ -18,6 +18,11 @@ def run_startup_migrations(engine: Engine) -> None:
             match_cols = {c["name"] for c in inspector.get_columns("matches")}
             if "stage" not in match_cols:
                 conn.execute(text("ALTER TABLE matches ADD COLUMN stage VARCHAR(30) NOT NULL DEFAULT 'GROUP'"))
+            if "time_tba" not in match_cols:
+                if is_postgres:
+                    conn.execute(text("ALTER TABLE matches ADD COLUMN time_tba BOOLEAN NOT NULL DEFAULT FALSE"))
+                else:
+                    conn.execute(text("ALTER TABLE matches ADD COLUMN time_tba INTEGER NOT NULL DEFAULT 0"))
 
         if "players" in table_names:
             player_cols = {c["name"] for c in inspector.get_columns("players")}

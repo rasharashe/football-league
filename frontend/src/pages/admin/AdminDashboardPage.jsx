@@ -7,14 +7,17 @@ import {
   Download,
   FileSpreadsheet,
   LogOut,
+  Pencil,
   Plus,
   Search,
   Settings,
+  Sparkles,
   Trash2,
   Trophy,
   Upload,
   UserPlus,
   Users,
+  X,
 } from 'lucide-react';
 import { api, assetUrl } from '../../api';
 import { useLeague } from '../../context/LeagueContext';
@@ -41,11 +44,17 @@ export function AdminDashboardPage() {
   const [teams, setTeams] = useState([]);
   const [globalPlayers, setGlobalPlayers] = useState([]);
   const [playerSearch, setPlayerSearch] = useState('');
-  const [standings, setStandings] = useState([]);
+  const [groupedStandings, setGroupedStandings] = useState([]);
   const [adjustments, setAdjustments] = useState([]);
   const [sponsors, setSponsors] = useState([]);
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+
+  // Team & squad edit states
+  const [editingTeam, setEditingTeam] = useState(null); // { id, name, short_name, manager_name, manager_phone, primary_color, group_name, logo_url }
+  const [editingSquadPlayer, setEditingSquadPlayer] = useState(null); // { team_id, id, name, house_name, phone, jersey_number, position }
+  const [editingGlobalPlayer, setEditingGlobalPlayer] = useState(null); // { id, name, house_name, phone, default_position }
+  const [editingMatch, setEditingMatch] = useState(null); // { id, home_team_id, away_team_id, matchday, stage, venue, kickoff_at, time_tba, notes }
 
   // Form states
   const [newTeam, setNewTeam] = useState({
@@ -89,7 +98,16 @@ export function AdminDashboardPage() {
     matchday: 1,
     stage: 'GROUP',
     venue: 'Focus Club Turf',
-    kickoff_at: new Date().toISOString().slice(0, 16),
+    kickoff_at: '',
+    time_tba: true,
+  });
+
+  const [autoSchedule, setAutoSchedule] = useState({
+    start_at: '',
+    interval_minutes: 60,
+    venue: 'Focus Club Turf',
+    double_round_robin: false,
+    replace_existing_group_matches: false,
   });
 
   const [newSponsor, setNewSponsor] = useState({
@@ -117,20 +135,30 @@ export function AdminDashboardPage() {
   }, [authChecked, adminUser, navigate]);
 
   const loadAdminData = useCallback(async () => {
-    if (!selectedSeasonId || !adminUser) return;
+    if (!adminUser) return;
     try {
-      const [m, t, gp, st, adj, sp] = await Promise.all([
+      const gp = await api.get('/api/v1/admin/players');
+      setGlobalPlayers(gp);
+
+      if (!selectedSeasonId) {
+        setMatches([]);
+        setTeams([]);
+        setGroupedStandings([]);
+        setAdjustments([]);
+        setSponsors([]);
+        return;
+      }
+
+      const [m, t, stGroups, adj, sp] = await Promise.all([
         api.get(`/api/v1/seasons/${selectedSeasonId}/matches`),
         api.get(`/api/v1/admin/seasons/${selectedSeasonId}/teams`),
-        api.get('/api/v1/admin/players'),
-        api.get(`/api/v1/seasons/${selectedSeasonId}/standings`),
+        api.get(`/api/v1/seasons/${selectedSeasonId}/standings/grouped`),
         api.get(`/api/v1/admin/seasons/${selectedSeasonId}/adjustments`),
         api.get(`/api/v1/admin/sponsors?season_id=${selectedSeasonId}`),
       ]);
       setMatches(m);
       setTeams(t);
-      setGlobalPlayers(gp);
-      setStandings(st);
+      setGroupedStandings(stGroups);
       setAdjustments(adj);
       setSponsors(sp);
     } catch (e) {
@@ -190,6 +218,41 @@ export function AdminDashboardPage() {
       await loadAdminData();
       triggerRefresh();
       notify(`Moved team to ${groupName}`);
+    } catch (err) {
+      setErrorMsg(err.message);
+    }
+  }
+
+  function startEditTeam(team) {
+    setEditingTeam({
+      id: team.id,
+      name: team.name || '',
+      short_name: team.short_name || '',
+      manager_name: team.manager_name || '',
+      manager_phone: team.manager_phone || '',
+      primary_color: team.primary_color || '#097379',
+      group_name: team.group_name || 'Group A',
+      logo_url: team.logo_url || '',
+    });
+  }
+
+  async function handleSaveTeamEdit(e) {
+    e.preventDefault();
+    if (!editingTeam) return;
+    try {
+      await api.patch(`/api/v1/admin/teams/${editingTeam.id}`, {
+        name: editingTeam.name.trim(),
+        short_name: editingTeam.short_name.trim().toUpperCase(),
+        manager_name: editingTeam.manager_name.trim(),
+        manager_phone: editingTeam.manager_phone ? editingTeam.manager_phone.trim() : null,
+        primary_color: editingTeam.primary_color,
+        group_name: editingTeam.group_name,
+        logo_url: editingTeam.logo_url || null,
+      });
+      setEditingTeam(null);
+      await loadAdminData();
+      triggerRefresh();
+      notify('Team & manager updated');
     } catch (err) {
       setErrorMsg(err.message);
     }
@@ -280,6 +343,50 @@ export function AdminDashboardPage() {
     }
   }
 
+  async function handleSaveSquadPlayerEdit(e) {
+    e.preventDefault();
+    if (!editingSquadPlayer) return;
+    try {
+      await api.patch(
+        `/api/v1/admin/teams/${editingSquadPlayer.team_id}/players/${editingSquadPlayer.id}`,
+        {
+          name: editingSquadPlayer.name.trim(),
+          house_name: editingSquadPlayer.house_name.trim(),
+          phone: editingSquadPlayer.phone ? editingSquadPlayer.phone.trim() : null,
+          jersey_number: editingSquadPlayer.jersey_number
+            ? Number(editingSquadPlayer.jersey_number)
+            : null,
+          position: editingSquadPlayer.position,
+        }
+      );
+      setEditingSquadPlayer(null);
+      await loadAdminData();
+      triggerRefresh();
+      notify('Player updated');
+    } catch (err) {
+      setErrorMsg(err.message);
+    }
+  }
+
+  async function handleSaveGlobalPlayerEdit(e) {
+    e.preventDefault();
+    if (!editingGlobalPlayer) return;
+    try {
+      await api.patch(`/api/v1/admin/players/${editingGlobalPlayer.id}/profile`, {
+        name: editingGlobalPlayer.name.trim(),
+        house_name: editingGlobalPlayer.house_name.trim(),
+        phone: editingGlobalPlayer.phone ? editingGlobalPlayer.phone.trim() : null,
+        default_position: editingGlobalPlayer.default_position,
+      });
+      setEditingGlobalPlayer(null);
+      await loadAdminData();
+      triggerRefresh();
+      notify('Player profile updated');
+    } catch (err) {
+      setErrorMsg(err.message);
+    }
+  }
+
   // Global Player handlers
   async function handleCreateGlobalPlayer(e) {
     e.preventDefault();
@@ -352,9 +459,9 @@ export function AdminDashboardPage() {
   function downloadSampleCsv() {
     const csv = [
       'player_name,house_name,phone,team_name,jersey_number,position,group_name',
-      'Rashad K,Kallayi House,9876500001,Focus Strikers FC,10,FWD,Group A',
-      'Ameen P,Pallikkara,9876500002,Malabar United,7,MID,Group A',
-      'Niyas M,Meethal House,9876500003,Green Valley Rovers,9,FWD,Group B',
+      'Rashad K,Kallayi House,9876500001,Focus Strikers FC,10,Forward,Group A',
+      'Ameen P,Pallikkara,9876500002,Malabar United,7,Midfielder,Group A',
+      'Niyas M,Meethal House,9876500003,Green Valley Rovers,9,Defender,Group B',
     ].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -365,9 +472,20 @@ export function AdminDashboardPage() {
     URL.revokeObjectURL(url);
   }
 
+  function toLocalInputValue(isoStr) {
+    if (!isoStr) return '';
+    const d = new Date(isoStr);
+    if (Number.isNaN(d.getTime())) return '';
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
+      d.getHours()
+    )}:${pad(d.getMinutes())}`;
+  }
+
   async function handleCreateMatch(e) {
     e.preventDefault();
     try {
+      const useTba = newMatch.time_tba || !newMatch.kickoff_at;
       await api.post('/api/v1/admin/matches', {
         season_id: selectedSeasonId,
         home_team_id: Number(newMatch.home_team_id),
@@ -375,11 +493,71 @@ export function AdminDashboardPage() {
         matchday: Number(newMatch.matchday),
         stage: newMatch.stage,
         venue: newMatch.venue,
-        kickoff_at: new Date(newMatch.kickoff_at).toISOString(),
+        kickoff_at: useTba ? null : new Date(newMatch.kickoff_at).toISOString(),
+        time_tba: useTba,
       });
       await loadAdminData();
       triggerRefresh();
       notify('Match scheduled');
+    } catch (err) {
+      setErrorMsg(err.message);
+    }
+  }
+
+  async function handleAutoGenerateSchedule(e) {
+    e.preventDefault();
+    try {
+      const created = await api.post(
+        `/api/v1/admin/seasons/${selectedSeasonId}/generate-schedule`,
+        {
+          start_at: autoSchedule.start_at ? new Date(autoSchedule.start_at).toISOString() : null,
+          interval_minutes: Number(autoSchedule.interval_minutes || 60),
+          venue: autoSchedule.venue || 'Focus Club Turf',
+          double_round_robin: autoSchedule.double_round_robin,
+          replace_existing_group_matches: autoSchedule.replace_existing_group_matches,
+        }
+      );
+      await loadAdminData();
+      triggerRefresh();
+      notify(`Created ${created.length} alternating group fixtures with max team rest gap`);
+    } catch (err) {
+      setErrorMsg(err.message);
+    }
+  }
+
+  function startEditMatch(m) {
+    setEditingMatch({
+      id: m.id,
+      home_team_id: String(m.home_team.id),
+      away_team_id: String(m.away_team.id),
+      matchday: m.matchday,
+      stage: m.stage || 'GROUP',
+      venue: m.venue || 'Focus Club Turf',
+      kickoff_at: m.time_tba ? '' : toLocalInputValue(m.kickoff_at),
+      time_tba: Boolean(m.time_tba),
+      notes: m.notes || '',
+    });
+  }
+
+  async function handleSaveMatchEdit(e) {
+    e.preventDefault();
+    if (!editingMatch) return;
+    try {
+      const useTba = editingMatch.time_tba || !editingMatch.kickoff_at;
+      await api.patch(`/api/v1/admin/matches/${editingMatch.id}`, {
+        home_team_id: Number(editingMatch.home_team_id),
+        away_team_id: Number(editingMatch.away_team_id),
+        matchday: Number(editingMatch.matchday),
+        stage: editingMatch.stage,
+        venue: editingMatch.venue,
+        kickoff_at: useTba ? null : new Date(editingMatch.kickoff_at).toISOString(),
+        time_tba: useTba,
+        notes: editingMatch.notes || null,
+      });
+      setEditingMatch(null);
+      await loadAdminData();
+      triggerRefresh();
+      notify('Match updated');
     } catch (err) {
       setErrorMsg(err.message);
     }
@@ -539,7 +717,7 @@ export function AdminDashboardPage() {
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/90 p-4">
         <div>
           <h2 className="text-lg font-extrabold text-white">
-            Admin Console • {selectedSeason?.name || 'Season 5'}
+            Admin Console{selectedSeason?.name ? ` • ${selectedSeason.name}` : ''}
           </h2>
           <p className="text-xs text-slate-400">
             Signed in as <span className="text-emerald-400 font-semibold">{adminUser.username}</span>
@@ -590,16 +768,143 @@ export function AdminDashboardPage() {
         })}
       </div>
 
+      {!selectedSeasonId && tab !== 'settings' && tab !== 'players' && (
+        <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs text-amber-200">
+            No season created yet. Create your first tournament season to add teams, schedules, and standings.
+          </div>
+          <button
+            type="button"
+            onClick={() => setTab('settings')}
+            className="rounded-xl bg-amber-400 hover:bg-amber-300 px-3.5 py-2 text-xs font-bold text-slate-950"
+          >
+            Create First Season
+          </button>
+        </div>
+      )}
+
       {/* TAB: MATCHES */}
       {tab === 'matches' && (
         <div className="space-y-5">
+          {/* Auto-Generate Balanced Alternating Group Schedule */}
+          <form
+            onSubmit={handleAutoGenerateSchedule}
+            className="rounded-2xl border border-[#097379]/40 bg-[#082038]/60 p-4 sm:p-5 space-y-3"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-widest text-teal-300 flex items-center gap-1.5">
+                  <Sparkles className="h-4 w-4" />
+                  Create Group Schedule (Auto Alternating Sets)
+                </h3>
+                <p className="text-[11px] text-slate-300 mt-1">
+                  Generates group fixtures in balanced sets (e.g. 1 match from Group A + 1 match from Group B per set) with maximum rest gap so no team plays back-to-back. Kickoff time is optional.
+                </p>
+              </div>
+              <button
+                type="submit"
+                disabled={!selectedSeasonId || teams.length < 2}
+                className="rounded-xl bg-teal-400 hover:bg-teal-300 disabled:opacity-50 px-4 py-2 text-xs font-bold text-[#082038] shrink-0"
+              >
+                Create Schedule
+              </button>
+            </div>
+
+            <div className="grid sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-400 mb-1">
+                  Start Date &amp; Time (Optional)
+                </label>
+                <input
+                  type="datetime-local"
+                  value={autoSchedule.start_at}
+                  onChange={(e) => setAutoSchedule({ ...autoSchedule, start_at: e.target.value })}
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-400 mb-1">
+                  Minutes Between Matches
+                </label>
+                <input
+                  type="number"
+                  min="10"
+                  disabled={!autoSchedule.start_at}
+                  value={autoSchedule.interval_minutes}
+                  onChange={(e) =>
+                    setAutoSchedule({ ...autoSchedule, interval_minutes: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white disabled:opacity-50"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-400 mb-1">
+                  Venue / Turf
+                </label>
+                <input
+                  type="text"
+                  value={autoSchedule.venue}
+                  onChange={(e) => setAutoSchedule({ ...autoSchedule, venue: e.target.value })}
+                  placeholder="Focus Club Turf"
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-4 pt-1">
+              <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={autoSchedule.double_round_robin}
+                  onChange={(e) =>
+                    setAutoSchedule({ ...autoSchedule, double_round_robin: e.target.checked })
+                  }
+                  className="rounded border-slate-700 bg-slate-950 text-teal-400"
+                />
+                Home &amp; Away (2 rounds per group)
+              </label>
+              <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={autoSchedule.replace_existing_group_matches}
+                  onChange={(e) =>
+                    setAutoSchedule({
+                      ...autoSchedule,
+                      replace_existing_group_matches: e.target.checked,
+                    })
+                  }
+                  className="rounded border-slate-700 bg-slate-950 text-teal-400"
+                />
+                Replace existing scheduled group matches
+              </label>
+            </div>
+          </form>
+
+          {/* Manual Schedule New Match */}
           <form
             onSubmit={handleCreateMatch}
             className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 sm:p-5 space-y-3"
           >
-            <h3 className="text-xs font-bold uppercase tracking-widest text-emerald-400">
-              Schedule New Match
-            </h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs font-bold uppercase tracking-widest text-emerald-400">
+                Add Single Match Manually
+              </h3>
+              <label className="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={newMatch.time_tba}
+                  onChange={(e) =>
+                    setNewMatch({
+                      ...newMatch,
+                      time_tba: e.target.checked,
+                      kickoff_at: e.target.checked ? '' : newMatch.kickoff_at,
+                    })
+                  }
+                  className="rounded border-slate-700 bg-slate-950 text-emerald-500"
+                />
+                Time TBA (no fixed time)
+              </label>
+            </div>
             <div className="grid sm:grid-cols-2 lg:grid-cols-6 gap-3">
               <select
                 required
@@ -638,10 +943,11 @@ export function AdminDashboardPage() {
               </select>
               <input
                 type="datetime-local"
-                required
+                disabled={newMatch.time_tba}
                 value={newMatch.kickoff_at}
                 onChange={(e) => setNewMatch({ ...newMatch, kickoff_at: e.target.value })}
-                className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+                className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white disabled:opacity-40"
+                title="Optional kickoff date & time"
               />
               <input
                 type="text"
@@ -657,11 +963,12 @@ export function AdminDashboardPage() {
                   value={newMatch.matchday}
                   onChange={(e) => setNewMatch({ ...newMatch, matchday: e.target.value })}
                   className="w-16 rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white"
-                  title="Matchday"
+                  title="Matchday / Set"
                 />
                 <button
                   type="submit"
-                  className="flex-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 px-3 py-2 text-xs font-bold text-slate-950"
+                  disabled={!selectedSeasonId}
+                  className="flex-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 px-3 py-2 text-xs font-bold text-slate-950"
                 >
                   + Add
                 </button>
@@ -669,7 +976,7 @@ export function AdminDashboardPage() {
             </div>
           </form>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#097379]/40 bg-[#082038]/60 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/80 p-4">
             <div>
               <div className="text-xs font-bold text-teal-300">Knockout Stage Shortcut</div>
               <div className="text-[11px] text-slate-300">
@@ -678,8 +985,9 @@ export function AdminDashboardPage() {
             </div>
             <button
               type="button"
+              disabled={!selectedSeasonId}
               onClick={handleGenerateSemiFinals}
-              className="rounded-xl bg-teal-400 hover:bg-teal-300 px-3.5 py-2 text-xs font-bold text-[#082038]"
+              className="rounded-xl bg-teal-400 hover:bg-teal-300 disabled:opacity-50 px-3.5 py-2 text-xs font-bold text-[#082038]"
             >
               Generate Semi-Finals
             </button>
@@ -687,23 +995,154 @@ export function AdminDashboardPage() {
 
           <div className="space-y-3">
             <h3 className="text-xs font-bold uppercase tracking-widest text-slate-300">
-              Tap Any Match to Open Pitch-Side Live Score Console
+              Scheduled &amp; Played Matches ({matches.length}) — Tap Card for Live Console
             </h3>
             <div className="grid gap-3 md:grid-cols-2">
-              {matches.map((m) => (
-                <div key={m.id} className="space-y-1.5">
-                  <MatchCard match={m} adminLink />
-                  <div className="flex justify-end px-1">
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteMatch(m.id)}
-                      className="text-[11px] text-rose-400 hover:text-rose-300 inline-flex items-center gap-1"
-                    >
-                      <Trash2 className="h-3 w-3" /> Delete Match
-                    </button>
+              {matches.map((m) => {
+                const isEditing = editingMatch?.id === m.id;
+                return (
+                  <div key={m.id} className="space-y-2">
+                    <MatchCard match={m} adminLink />
+                    <div className="flex items-center justify-end gap-3 px-1">
+                      <button
+                        type="button"
+                        onClick={() => (isEditing ? setEditingMatch(null) : startEditMatch(m))}
+                        className="text-[11px] text-teal-300 hover:text-teal-200 inline-flex items-center gap-1 font-semibold"
+                      >
+                        <Pencil className="h-3 w-3" /> {isEditing ? 'Close Edit' : 'Edit Match'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteMatch(m.id)}
+                        className="text-[11px] text-rose-400 hover:text-rose-300 inline-flex items-center gap-1"
+                      >
+                        <Trash2 className="h-3 w-3" /> Delete Match
+                      </button>
+                    </div>
+
+                    {isEditing && editingMatch && (
+                      <form
+                        onSubmit={handleSaveMatchEdit}
+                        className="rounded-2xl border border-teal-500/40 bg-slate-900 p-3.5 space-y-2.5 text-xs"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-teal-300 uppercase tracking-wider text-[11px]">
+                            Edit Match
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setEditingMatch(null)}
+                            className="text-slate-400 hover:text-white"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <select
+                            required
+                            value={editingMatch.home_team_id}
+                            onChange={(e) =>
+                              setEditingMatch({ ...editingMatch, home_team_id: e.target.value })
+                            }
+                            className="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white"
+                          >
+                            {teams.map((t) => (
+                              <option key={t.id} value={t.id}>
+                                {t.name}
+                              </option>
+                            ))}
+                          </select>
+                          <select
+                            required
+                            value={editingMatch.away_team_id}
+                            onChange={(e) =>
+                              setEditingMatch({ ...editingMatch, away_team_id: e.target.value })
+                            }
+                            className="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white"
+                          >
+                            {teams.map((t) => (
+                              <option key={t.id} value={t.id}>
+                                {t.name}
+                              </option>
+                            ))}
+                          </select>
+                          <select
+                            value={editingMatch.stage}
+                            onChange={(e) =>
+                              setEditingMatch({ ...editingMatch, stage: e.target.value })
+                            }
+                            className="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white"
+                          >
+                            <option value="GROUP">Group Stage</option>
+                            <option value="SEMI_FINAL">Semi-Final</option>
+                            <option value="FINAL">Final</option>
+                          </select>
+                          <input
+                            type="number"
+                            min="1"
+                            value={editingMatch.matchday}
+                            onChange={(e) =>
+                              setEditingMatch({ ...editingMatch, matchday: e.target.value })
+                            }
+                            placeholder="Matchday"
+                            className="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white"
+                          />
+                          <input
+                            type="text"
+                            value={editingMatch.venue}
+                            onChange={(e) =>
+                              setEditingMatch({ ...editingMatch, venue: e.target.value })
+                            }
+                            placeholder="Venue"
+                            className="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white"
+                          />
+                          <input
+                            type="text"
+                            value={editingMatch.notes}
+                            onChange={(e) =>
+                              setEditingMatch({ ...editingMatch, notes: e.target.value })
+                            }
+                            placeholder="Notes / Group"
+                            className="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white"
+                          />
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label className="flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={editingMatch.time_tba}
+                              onChange={(e) =>
+                                setEditingMatch({
+                                  ...editingMatch,
+                                  time_tba: e.target.checked,
+                                  kickoff_at: e.target.checked ? '' : editingMatch.kickoff_at,
+                                })
+                              }
+                              className="rounded border-slate-700 bg-slate-950 text-teal-400"
+                            />
+                            Time TBA
+                          </label>
+                          <input
+                            type="datetime-local"
+                            disabled={editingMatch.time_tba}
+                            value={editingMatch.kickoff_at}
+                            onChange={(e) =>
+                              setEditingMatch({ ...editingMatch, kickoff_at: e.target.value })
+                            }
+                            className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white disabled:opacity-40"
+                          />
+                          <button
+                            type="submit"
+                            className="rounded-xl bg-teal-400 hover:bg-teal-300 px-3.5 py-1.5 text-xs font-bold text-[#082038]"
+                          >
+                            Save Changes
+                          </button>
+                        </div>
+                      </form>
+                    )}
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>
@@ -836,6 +1275,7 @@ export function AdminDashboardPage() {
           <div className="space-y-3">
             {teams.map((team) => {
               const expanded = expandedTeamId === team.id;
+              const isEditingTeam = editingTeam?.id === team.id;
               return (
                 <div
                   key={team.id}
@@ -852,7 +1292,7 @@ export function AdminDashboardPage() {
                         </div>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <select
                         value={team.group_name || 'Group A'}
                         onChange={(e) => handleUpdateTeamGroup(team.id, e.target.value)}
@@ -863,6 +1303,17 @@ export function AdminDashboardPage() {
                         <option value="Group C">Group C</option>
                         <option value="Group D">Group D</option>
                       </select>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          isEditingTeam ? setEditingTeam(null) : startEditTeam(team)
+                        }
+                        className="rounded-xl bg-slate-800 hover:bg-slate-700 px-3 py-1.5 text-xs font-semibold text-teal-300 inline-flex items-center gap-1"
+                        title="Edit Team & Manager"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                        {isEditingTeam ? 'Close Edit' : 'Edit Team'}
+                      </button>
                       <button
                         type="button"
                         onClick={() => setExpandedTeamId(expanded ? null : team.id)}
@@ -880,6 +1331,109 @@ export function AdminDashboardPage() {
                       </button>
                     </div>
                   </div>
+
+                  {isEditingTeam && editingTeam && (
+                    <form
+                      onSubmit={handleSaveTeamEdit}
+                      className="border-t border-teal-500/30 bg-slate-950/80 p-4 space-y-3"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-teal-300">
+                          Edit Team &amp; Manager Details
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setEditingTeam(null)}
+                          className="text-slate-400 hover:text-white"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      </div>
+                      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                        <input
+                          type="text"
+                          required
+                          value={editingTeam.name}
+                          onChange={(e) =>
+                            setEditingTeam({ ...editingTeam, name: e.target.value })
+                          }
+                          placeholder="Team Name"
+                          className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
+                        />
+                        <input
+                          type="text"
+                          required
+                          maxLength={6}
+                          value={editingTeam.short_name}
+                          onChange={(e) =>
+                            setEditingTeam({ ...editingTeam, short_name: e.target.value })
+                          }
+                          placeholder="Short Code"
+                          className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white uppercase"
+                        />
+                        <input
+                          type="text"
+                          value={editingTeam.manager_name}
+                          onChange={(e) =>
+                            setEditingTeam({ ...editingTeam, manager_name: e.target.value })
+                          }
+                          placeholder="Manager Name"
+                          className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
+                        />
+                        <input
+                          type="text"
+                          value={editingTeam.manager_phone}
+                          onChange={(e) =>
+                            setEditingTeam({ ...editingTeam, manager_phone: e.target.value })
+                          }
+                          placeholder="Manager Phone (Admin only)"
+                          className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
+                        />
+                        <select
+                          value={editingTeam.group_name}
+                          onChange={(e) =>
+                            setEditingTeam({ ...editingTeam, group_name: e.target.value })
+                          }
+                          className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
+                        >
+                          <option value="Group A">Group A</option>
+                          <option value="Group B">Group B</option>
+                          <option value="Group C">Group C</option>
+                          <option value="Group D">Group D</option>
+                        </select>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="color"
+                            value={editingTeam.primary_color}
+                            onChange={(e) =>
+                              setEditingTeam({ ...editingTeam, primary_color: e.target.value })
+                            }
+                            className="h-9 w-12 rounded border border-slate-700 bg-slate-900 cursor-pointer"
+                          />
+                          <label className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-300 cursor-pointer hover:border-teal-400">
+                            <Upload className="h-3.5 w-3.5" />
+                            {editingTeam.logo_url ? 'Change Logo' : 'Upload Logo'}
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="hidden"
+                              onChange={(e) =>
+                                handleUploadImage(e.target.files?.[0], (url) =>
+                                  setEditingTeam((prev) => ({ ...prev, logo_url: url }))
+                                )
+                              }
+                            />
+                          </label>
+                          <button
+                            type="submit"
+                            className="rounded-xl bg-teal-400 hover:bg-teal-300 px-3.5 py-2 text-xs font-bold text-[#082038]"
+                          >
+                            Save
+                          </button>
+                        </div>
+                      </div>
+                    </form>
+                  )}
 
                   {expanded && (
                     <div className="border-t border-slate-800 bg-slate-950/60 p-4 space-y-4">
@@ -1009,7 +1563,99 @@ export function AdminDashboardPage() {
                         </div>
                       </form>
 
-                      {/* Current squad list with season transfer & remove */}
+                      {/* Current squad list with edit, season transfer & remove */}
+                      {editingSquadPlayer && editingSquadPlayer.team_id === team.id && (
+                        <form
+                          onSubmit={handleSaveSquadPlayerEdit}
+                          className="rounded-xl border border-teal-500/40 bg-slate-900 p-3 space-y-2"
+                        >
+                          <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-teal-300">
+                            <span>Edit Squad Player</span>
+                            <button
+                              type="button"
+                              onClick={() => setEditingSquadPlayer(null)}
+                              className="text-slate-400 hover:text-white"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            <input
+                              type="text"
+                              required
+                              value={editingSquadPlayer.name}
+                              onChange={(e) =>
+                                setEditingSquadPlayer({
+                                  ...editingSquadPlayer,
+                                  name: e.target.value,
+                                })
+                              }
+                              placeholder="Player Name"
+                              className="flex-1 min-w-[130px] rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                            />
+                            <input
+                              type="text"
+                              value={editingSquadPlayer.house_name}
+                              onChange={(e) =>
+                                setEditingSquadPlayer({
+                                  ...editingSquadPlayer,
+                                  house_name: e.target.value,
+                                })
+                              }
+                              placeholder="House Name"
+                              className="flex-1 min-w-[120px] rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                            />
+                            <input
+                              type="text"
+                              value={editingSquadPlayer.phone}
+                              onChange={(e) =>
+                                setEditingSquadPlayer({
+                                  ...editingSquadPlayer,
+                                  phone: e.target.value,
+                                })
+                              }
+                              placeholder="Phone"
+                              className="w-28 rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                            />
+                            <input
+                              type="number"
+                              min="1"
+                              max="99"
+                              value={editingSquadPlayer.jersey_number}
+                              onChange={(e) =>
+                                setEditingSquadPlayer({
+                                  ...editingSquadPlayer,
+                                  jersey_number: e.target.value,
+                                })
+                              }
+                              placeholder="#"
+                              className="w-16 rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                            />
+                            <select
+                              value={editingSquadPlayer.position}
+                              onChange={(e) =>
+                                setEditingSquadPlayer({
+                                  ...editingSquadPlayer,
+                                  position: e.target.value,
+                                })
+                              }
+                              className="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                            >
+                              <option value="GK">GK</option>
+                              <option value="DEF">DEF</option>
+                              <option value="MID">MID</option>
+                              <option value="FWD">FWD</option>
+                            </select>
+                            <button
+                              type="submit"
+                              className="rounded-xl bg-teal-400 hover:bg-teal-300 px-3 py-1.5 text-xs font-bold text-[#082038]"
+                            >
+                              Save
+                            </button>
+                          </div>
+                        </form>
+                      )}
+
                       <div className="grid sm:grid-cols-2 gap-2">
                         {team.players.map((p) => (
                           <div
@@ -1054,6 +1700,24 @@ export function AdminDashboardPage() {
                               )}
                               <button
                                 type="button"
+                                onClick={() =>
+                                  setEditingSquadPlayer({
+                                    team_id: team.id,
+                                    id: p.id,
+                                    name: p.name || '',
+                                    house_name: p.house_name || '',
+                                    phone: p.phone || '',
+                                    jersey_number: p.jersey_number ?? '',
+                                    position: p.position || 'MID',
+                                  })
+                                }
+                                title="Edit player details"
+                                className="text-teal-300 hover:text-teal-200 p-1"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => handleRemovePlayerFromTeam(team.id, p.id)}
                                 title="Remove from this season's team"
                                 className="text-rose-400 hover:text-rose-300 p-1"
@@ -1092,7 +1756,7 @@ export function AdminDashboardPage() {
                   <code className="text-teal-200">team_name</code> (assigns to{' '}
                   <strong>{selectedSeason?.name}</strong>),{' '}
                   <code className="text-teal-200">jersey_number</code>,{' '}
-                  <code className="text-teal-200">position</code>,{' '}
+                  <code className="text-teal-200">position</code> (e.g. Forward/FWD, Midfielder/MID, Defender/DEF, Goalkeeper/GK),{' '}
                   <code className="text-teal-200">group_name</code>.
                 </p>
               </div>
@@ -1226,33 +1890,129 @@ export function AdminDashboardPage() {
                 const currentSeasonEntry = gp.assignments.find(
                   (a) => a.season_id === selectedSeasonId
                 );
+                const isEditingProfile = editingGlobalPlayer?.id === gp.id;
                 return (
                   <div
                     key={gp.id}
                     className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 space-y-3"
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="font-bold text-sm text-white flex items-center gap-2">
-                          <span className="truncate">{gp.name}</span>
-                          <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300">
-                            {gp.default_position}
-                          </span>
+                    {isEditingProfile && editingGlobalPlayer ? (
+                      <form onSubmit={handleSaveGlobalPlayerEdit} className="space-y-2.5">
+                        <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-teal-300">
+                          <span>Edit Player Profile</span>
+                          <button
+                            type="button"
+                            onClick={() => setEditingGlobalPlayer(null)}
+                            className="text-slate-400 hover:text-white"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
                         </div>
-                        <div className="text-xs text-slate-400 mt-0.5">
-                          {gp.house_name || 'No house name'}
-                          {gp.phone ? ` • ${gp.phone}` : ''}
+                        <div className="grid grid-cols-2 gap-2">
+                          <input
+                            type="text"
+                            required
+                            value={editingGlobalPlayer.name}
+                            onChange={(e) =>
+                              setEditingGlobalPlayer({
+                                ...editingGlobalPlayer,
+                                name: e.target.value,
+                              })
+                            }
+                            placeholder="Player Name"
+                            className="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                          />
+                          <input
+                            type="text"
+                            value={editingGlobalPlayer.house_name}
+                            onChange={(e) =>
+                              setEditingGlobalPlayer({
+                                ...editingGlobalPlayer,
+                                house_name: e.target.value,
+                              })
+                            }
+                            placeholder="House Name"
+                            className="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                          />
+                          <input
+                            type="text"
+                            value={editingGlobalPlayer.phone}
+                            onChange={(e) =>
+                              setEditingGlobalPlayer({
+                                ...editingGlobalPlayer,
+                                phone: e.target.value,
+                              })
+                            }
+                            placeholder="Phone Number"
+                            className="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                          />
+                          <select
+                            value={editingGlobalPlayer.default_position}
+                            onChange={(e) =>
+                              setEditingGlobalPlayer({
+                                ...editingGlobalPlayer,
+                                default_position: e.target.value,
+                              })
+                            }
+                            className="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                          >
+                            <option value="GK">GK (Goalkeeper)</option>
+                            <option value="DEF">DEF (Defender)</option>
+                            <option value="MID">MID (Midfielder)</option>
+                            <option value="FWD">FWD (Forward)</option>
+                          </select>
+                        </div>
+                        <div className="flex justify-end">
+                          <button
+                            type="submit"
+                            className="rounded-xl bg-teal-400 hover:bg-teal-300 px-3.5 py-1.5 text-xs font-bold text-[#082038]"
+                          >
+                            Save Player
+                          </button>
+                        </div>
+                      </form>
+                    ) : (
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-bold text-sm text-white flex items-center gap-2">
+                            <span className="truncate">{gp.name}</span>
+                            <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300">
+                              {gp.default_position}
+                            </span>
+                          </div>
+                          <div className="text-xs text-slate-400 mt-0.5">
+                            {gp.house_name || 'No house name'}
+                            {gp.phone ? ` • ${gp.phone}` : ''}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditingGlobalPlayer({
+                                id: gp.id,
+                                name: gp.name || '',
+                                house_name: gp.house_name || '',
+                                phone: gp.phone || '',
+                                default_position: gp.default_position || 'MID',
+                              })
+                            }
+                            className="text-teal-300 hover:text-teal-200 p-1"
+                            title="Edit player profile"
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteGlobalPlayer(gp.id)}
+                            className="text-rose-400 hover:text-rose-300 p-1"
+                            title="Delete player completely"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteGlobalPlayer(gp.id)}
-                        className="text-rose-400 hover:text-rose-300 p-1"
-                        title="Delete player completely"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
+                    )}
 
                     {/* Season history */}
                     {gp.assignments.length > 0 ? (
@@ -1280,34 +2040,36 @@ export function AdminDashboardPage() {
                     )}
 
                     {/* Quick assign / change team for selectedSeason */}
-                    <div className="pt-2 border-t border-slate-800/80 flex items-center gap-2">
-                      <select
-                        value={
-                          quickAssignTeam[gp.id] ??
-                          (currentSeasonEntry ? String(currentSeasonEntry.team_id) : '')
-                        }
-                        onChange={(e) =>
-                          setQuickAssignTeam((prev) => ({ ...prev, [gp.id]: e.target.value }))
-                        }
-                        className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
-                      >
-                        <option value="">
-                          Select team for {selectedSeason?.name}...
-                        </option>
-                        {teams.map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.name}
+                    {selectedSeasonId && teams.length > 0 && (
+                      <div className="pt-2 border-t border-slate-800/80 flex items-center gap-2">
+                        <select
+                          value={
+                            quickAssignTeam[gp.id] ??
+                            (currentSeasonEntry ? String(currentSeasonEntry.team_id) : '')
+                          }
+                          onChange={(e) =>
+                            setQuickAssignTeam((prev) => ({ ...prev, [gp.id]: e.target.value }))
+                          }
+                          className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                        >
+                          <option value="">
+                            Select team for {selectedSeason?.name}...
                           </option>
-                        ))}
-                      </select>
-                      <button
-                        type="button"
-                        onClick={() => handleQuickAssignPlayer(gp.id)}
-                        className="rounded-xl bg-teal-400 hover:bg-teal-300 px-3 py-1.5 text-xs font-bold text-[#082038] shrink-0"
-                      >
-                        {currentSeasonEntry ? 'Switch Team' : 'Assign'}
-                      </button>
-                    </div>
+                          {teams.map((t) => (
+                            <option key={t.id} value={t.id}>
+                              {t.name}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => handleQuickAssignPlayer(gp.id)}
+                          className="rounded-xl bg-teal-400 hover:bg-teal-300 px-3 py-1.5 text-xs font-bold text-[#082038] shrink-0"
+                        >
+                          {currentSeasonEntry ? 'Switch Team' : 'Assign'}
+                        </button>
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -1397,47 +2159,96 @@ export function AdminDashboardPage() {
             </div>
           )}
 
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4">
-            <div className="flex items-center justify-between mb-3">
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
               <h3 className="text-xs font-bold uppercase tracking-widest text-slate-300">
-                Current Point Table Preview
+                Group-wise Point Table Preview
               </h3>
               <Link to="/standings" className="text-xs text-emerald-400 font-semibold">
                 Open Public Table →
               </Link>
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="border-b border-slate-800 text-slate-400">
-                    <th className="py-2 text-left">#</th>
-                    <th className="py-2 text-left">Team</th>
-                    <th className="py-2 text-center">P</th>
-                    <th className="py-2 text-center">GD</th>
-                    <th className="py-2 text-center">YC</th>
-                    <th className="py-2 text-center">RC</th>
-                    <th className="py-2 text-center">Card Pts</th>
-                    <th className="py-2 text-center">Cards</th>
-                    <th className="py-2 text-right">Pts</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800/70">
-                  {standings.map((r) => (
-                    <tr key={r.team_id}>
-                      <td className="py-2 font-bold text-slate-400">{r.position}</td>
-                      <td className="py-2 font-semibold text-white">{r.team_name}</td>
-                      <td className="py-2 text-center">{r.played}</td>
-                      <td className="py-2 text-center">{r.goal_difference}</td>
-                      <td className="py-2 text-center text-amber-400">{r.yellow_cards}</td>
-                      <td className="py-2 text-center text-rose-400">{r.red_cards}</td>
-                      <td className="py-2 text-center font-semibold text-slate-200">{r.card_points}</td>
-                      <td className="py-2 text-center">{r.total_cards}</td>
-                      <td className="py-2 text-right font-bold text-emerald-400">{r.points}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+
+            {groupedStandings.length === 0 ? (
+              <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-6 text-center text-xs text-slate-400">
+                No teams in this season yet.
+              </div>
+            ) : (
+              groupedStandings.map((group) => (
+                <div
+                  key={group.group_name}
+                  className="rounded-2xl border border-slate-800 bg-slate-900/80 overflow-hidden"
+                >
+                  <div className="px-4 py-2.5 border-b border-slate-800 bg-[#082038]/80 flex items-center justify-between">
+                    <span className="text-xs font-extrabold uppercase tracking-widest text-teal-300">
+                      {group.group_name}
+                    </span>
+                    <span className="text-[11px] text-slate-300">Top 2 → Semi-Finals</span>
+                  </div>
+                  <div className="p-3 overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr className="border-b border-slate-800 text-slate-400">
+                          <th className="py-2 text-left">#</th>
+                          <th className="py-2 text-left">Team</th>
+                          <th className="py-2 text-center">P</th>
+                          <th className="py-2 text-center">W</th>
+                          <th className="py-2 text-center">D</th>
+                          <th className="py-2 text-center">L</th>
+                          <th className="py-2 text-center">GD</th>
+                          <th className="py-2 text-center">YC</th>
+                          <th className="py-2 text-center">RC</th>
+                          <th className="py-2 text-center">Card Pts</th>
+                          <th className="py-2 text-center">Cards</th>
+                          <th className="py-2 text-right">Pts</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-800/70">
+                        {group.rows.map((r) => (
+                          <tr key={r.team_id}>
+                            <td className="py-2 font-bold text-slate-400">
+                              <span
+                                className={`inline-flex h-5 w-5 items-center justify-center rounded text-[11px] ${
+                                  r.qualifies_semifinal
+                                    ? 'bg-teal-500/20 text-teal-300 ring-1 ring-teal-500/40'
+                                    : 'text-slate-400'
+                                }`}
+                              >
+                                {r.position}
+                              </span>
+                            </td>
+                            <td className="py-2 font-semibold text-white">
+                              {r.team_name}
+                              {r.qualifies_semifinal && (
+                                <span className="ml-1.5 rounded bg-teal-500/15 px-1.5 py-0.5 text-[9px] font-bold text-teal-300">
+                                  SF
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-2 text-center">{r.played}</td>
+                            <td className="py-2 text-center">{r.won}</td>
+                            <td className="py-2 text-center">{r.drawn}</td>
+                            <td className="py-2 text-center">{r.lost}</td>
+                            <td className="py-2 text-center">
+                              {r.goal_difference > 0 ? `+${r.goal_difference}` : r.goal_difference}
+                            </td>
+                            <td className="py-2 text-center text-amber-400">{r.yellow_cards}</td>
+                            <td className="py-2 text-center text-rose-400">{r.red_cards}</td>
+                            <td className="py-2 text-center font-semibold text-slate-200">
+                              {r.card_points}
+                            </td>
+                            <td className="py-2 text-center">{r.total_cards}</td>
+                            <td className="py-2 text-right font-bold text-emerald-400">
+                              {r.points}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         </div>
       )}

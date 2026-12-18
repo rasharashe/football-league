@@ -17,7 +17,7 @@ os.environ["DATABASE_URL"] = f"sqlite:///{_tmp_db.name}"
 from app.database import Base, get_db  # noqa: E402
 from app.main import app  # noqa: E402
 from app.migrations import run_startup_migrations  # noqa: E402
-from app.seed import seed_initial_data  # noqa: E402
+from app.seed import seed_demo_data, seed_initial_data  # noqa: E402
 
 engine = create_engine(os.environ["DATABASE_URL"], connect_args={"check_same_thread": False}, future=True)
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine, future=True)
@@ -41,7 +41,7 @@ def reset_db():
     run_startup_migrations(engine)
     db = TestingSessionLocal()
     try:
-        seed_initial_data(db)
+        seed_demo_data(db)
     finally:
         db.close()
     yield
@@ -374,6 +374,24 @@ def test_generate_semifinals_and_knockout_does_not_change_group_points(client: T
     assert before_grouped == after_grouped
 
 
+def test_fresh_db_has_no_dummy_data_and_health_head_works(client: TestClient):
+    # Reset DB cleanly using seed_initial_data only (as in real app startup)
+    Base.metadata.drop_all(bind=engine)
+    Base.metadata.create_all(bind=engine)
+    run_startup_migrations(engine)
+    db = TestingSessionLocal()
+    try:
+        seed_initial_data(db)
+    finally:
+        db.close()
+
+    assert client.head("/api/v1/health").status_code == 200
+    assert client.get("/api/v1/health").json() == {"status": "ok"}
+    assert client.get("/api/v1/seasons").json() == []
+    headers = get_admin_headers(client)
+    assert client.get("/api/v1/admin/players", headers=headers).json() == []
+
+
 def test_sponsor_management(client: TestClient):
     headers = get_admin_headers(client)
     season = client.get("/api/v1/seasons/active").json()
@@ -385,3 +403,103 @@ def test_sponsor_management(client: TestClient):
     assert sp.status_code == 201
     pub_sponsors = client.get(f"/api/v1/seasons/{season['id']}/sponsors").json()
     assert any(s["name"] == "Apex Cafe" for s in pub_sponsors)
+
+
+def test_excel_position_full_names_and_edits(client: TestClient):
+    headers = get_admin_headers(client)
+    s = client.post("/api/v1/admin/seasons", headers=headers, json={"name": "Fresh Season", "is_active": False}).json()
+
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["Player Name", "House Name", "Phone", "Team Name", "Jersey", "Position", "Group"])
+    ws.append(["Rashad F", "Veedu 1", "9900011111", "Tigers", 9, "Forward", "Group A"])
+    ws.append(["Midhun M", "Veedu 2", "9900022222", "Tigers", 8, "Midfielder", "Group A"])
+    ws.append(["Salman D", "Veedu 3", "9900033333", "Tigers", 4, "Defender", "Group A"])
+    ws.append(["Arjun G", "Veedu 4", "9900044444", "Tigers", 1, "Goalkeeper", "Group A"])
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+
+    imp = client.post(
+        f"/api/v1/admin/seasons/{s['id']}/import-players",
+        headers=headers,
+        files={"file": ("roster.xlsx", buf.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+        data={"auto_create_teams": "true"},
+    )
+    assert imp.status_code == 200
+
+    teams = client.get(f"/api/v1/admin/seasons/{s['id']}/teams", headers=headers).json()
+    assert len(teams) == 1
+    tigers = teams[0]
+    pos_by_name = {p["name"]: p["position"] for p in tigers["players"]}
+    assert pos_by_name["Rashad F"] == "FWD"
+    assert pos_by_name["Midhun M"] == "MID"
+    assert pos_by_name["Salman D"] == "DEF"
+    assert pos_by_name["Arjun G"] == "GK"
+
+    # Edit team manager & global player profile
+    updated_team = client.patch(
+        f"/api/v1/admin/teams/{tigers['id']}",
+        headers=headers,
+        json={"manager_name": "Coach Kareem", "manager_phone": "9888877777"},
+    ).json()
+    assert updated_team["manager_name"] == "Coach Kareem"
+    assert updated_team["manager_phone"] == "9888877777"
+
+    rashad_id = tigers["players"][0]["id"]
+    upd_gp = client.patch(
+        f"/api/v1/admin/players/{rashad_id}/profile",
+        headers=headers,
+        json={"house_name": "Updated House"},
+    ).json()
+    assert upd_gp["house_name"] == "Updated House"
+
+
+def test_auto_group_schedule_alternating_max_gap_and_edit_match(client: TestClient):
+    headers = get_admin_headers(client)
+    s = client.post("/api/v1/admin/seasons", headers=headers, json={"name": "Sched Season", "is_active": False}).json()
+
+    # 3 teams in Group A, 3 teams in Group B
+    for idx, (g, name) in enumerate([
+        ("Group A", "A1"), ("Group A", "A2"), ("Group A", "A3"),
+        ("Group B", "B1"), ("Group B", "B2"), ("Group B", "B3"),
+    ]):
+        client.post(
+            "/api/v1/admin/teams",
+            headers=headers,
+            json={"season_id": s["id"], "name": f"Team {name}", "short_name": f"T{name}", "group_name": g, "manager_name": "M"},
+        )
+
+    gen = client.post(
+        f"/api/v1/admin/seasons/{s['id']}/generate-schedule",
+        headers=headers,
+        json={"venue": "Focus Turf", "double_round_robin": False, "replace_existing_group_matches": False},
+    )
+    assert gen.status_code == 200
+    scheduled = gen.json()
+    assert len(scheduled) == 6
+    assert all(m["time_tba"] is True for m in scheduled)
+
+    # Alternates Group A and Group B across 3 sets (1 per group per set)
+    assert [m["home_team"]["group_name"] for m in scheduled] == [
+        "Group A", "Group B", "Group A", "Group B", "Group A", "Group B"
+    ]
+    assert [m["matchday"] for m in scheduled] == [1, 1, 2, 2, 3, 3]
+
+    # Verify zero back-to-back matches for any team (every team gap >= 2 slots)
+    last_slot = {}
+    for slot_idx, m in enumerate(scheduled):
+        for tid in (m["home_team"]["id"], m["away_team"]["id"]):
+            if tid in last_slot:
+                assert (slot_idx - last_slot[tid]) >= 2
+            last_slot[tid] = slot_idx
+
+    # Edit first scheduled match (change venue & set kickoff time)
+    edited = client.patch(
+        f"/api/v1/admin/matches/{scheduled[0]['id']}",
+        headers=headers,
+        json={"venue": "Main Stadium", "time_tba": False, "kickoff_at": datetime.now(timezone.utc).isoformat()},
+    )
+    assert edited.status_code == 200
+    assert edited.json()["venue"] == "Main Stadium"
+    assert edited.json()["time_tba"] is False
