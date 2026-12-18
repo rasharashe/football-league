@@ -4,13 +4,16 @@ import {
   Award,
   CalendarPlus,
   Check,
+  Download,
+  FileSpreadsheet,
   LogOut,
   Plus,
+  Search,
   Settings,
-  Shield,
   Trash2,
   Trophy,
   Upload,
+  UserPlus,
   Users,
 } from 'lucide-react';
 import { api, assetUrl } from '../../api';
@@ -33,9 +36,11 @@ export function AdminDashboardPage() {
     liveTick,
   } = useLeague();
 
-  const [tab, setTab] = useState('matches'); // matches | teams | table | sponsors | settings
+  const [tab, setTab] = useState('matches'); // matches | teams | players | table | sponsors | settings
   const [matches, setMatches] = useState([]);
   const [teams, setTeams] = useState([]);
+  const [globalPlayers, setGlobalPlayers] = useState([]);
+  const [playerSearch, setPlayerSearch] = useState('');
   const [standings, setStandings] = useState([]);
   const [adjustments, setAdjustments] = useState([]);
   const [sponsors, setSponsors] = useState([]);
@@ -53,7 +58,30 @@ export function AdminDashboardPage() {
     logo_url: '',
   });
   const [expandedTeamId, setExpandedTeamId] = useState(null);
-  const [newPlayer, setNewPlayer] = useState({ name: '', jersey_number: '', position: 'MID' });
+  const [newPlayer, setNewPlayer] = useState({
+    name: '',
+    house_name: '',
+    phone: '',
+    jersey_number: '',
+    position: 'MID',
+  });
+  const [assignExisting, setAssignExisting] = useState({
+    player_id: '',
+    jersey_number: '',
+    position: 'MID',
+  });
+
+  // Global Player Directory states
+  const [newGlobalPlayer, setNewGlobalPlayer] = useState({
+    name: '',
+    house_name: '',
+    phone: '',
+    default_position: 'MID',
+  });
+  const [quickAssignTeam, setQuickAssignTeam] = useState({}); // { [playerId]: teamId }
+  const [autoCreateTeamsImport, setAutoCreateTeamsImport] = useState(true);
+  const [importing, setImporting] = useState(false);
+  const [importSummary, setImportSummary] = useState(null);
 
   const [newMatch, setNewMatch] = useState({
     home_team_id: '',
@@ -91,15 +119,17 @@ export function AdminDashboardPage() {
   const loadAdminData = useCallback(async () => {
     if (!selectedSeasonId || !adminUser) return;
     try {
-      const [m, t, st, adj, sp] = await Promise.all([
+      const [m, t, gp, st, adj, sp] = await Promise.all([
         api.get(`/api/v1/seasons/${selectedSeasonId}/matches`),
         api.get(`/api/v1/admin/seasons/${selectedSeasonId}/teams`),
+        api.get('/api/v1/admin/players'),
         api.get(`/api/v1/seasons/${selectedSeasonId}/standings`),
         api.get(`/api/v1/admin/seasons/${selectedSeasonId}/adjustments`),
         api.get(`/api/v1/admin/sponsors?season_id=${selectedSeasonId}`),
       ]);
       setMatches(m);
       setTeams(t);
+      setGlobalPlayers(gp);
       setStandings(st);
       setAdjustments(adj);
       setSponsors(sp);
@@ -115,7 +145,7 @@ export function AdminDashboardPage() {
   function notify(msg) {
     setErrorMsg('');
     setStatusMsg(msg);
-    setTimeout(() => setStatusMsg(''), 3000);
+    setTimeout(() => setStatusMsg(''), 4000);
   }
 
   async function handleUploadImage(file, onUrl) {
@@ -177,7 +207,7 @@ export function AdminDashboardPage() {
   }
 
   async function handleDeleteTeam(teamId) {
-    if (!confirm('Delete this team and its players/matches?')) return;
+    if (!confirm('Delete this team and its season roster/matches?')) return;
     try {
       await api.delete(`/api/v1/admin/teams/${teamId}`);
       await loadAdminData();
@@ -188,31 +218,151 @@ export function AdminDashboardPage() {
     }
   }
 
-  async function handleAddPlayer(e, teamId) {
+  async function handleAddNewPlayerToTeam(e, teamId) {
     e.preventDefault();
     try {
       await api.post(`/api/v1/admin/teams/${teamId}/players`, {
         name: newPlayer.name,
+        house_name: newPlayer.house_name,
+        phone: newPlayer.phone || null,
         jersey_number: newPlayer.jersey_number ? Number(newPlayer.jersey_number) : null,
         position: newPlayer.position,
       });
-      setNewPlayer({ name: '', jersey_number: '', position: 'MID' });
+      setNewPlayer({ name: '', house_name: '', phone: '', jersey_number: '', position: 'MID' });
       await loadAdminData();
       triggerRefresh();
-      notify('Player added');
+      notify('Player created & added to team');
     } catch (err) {
       setErrorMsg(err.message);
     }
   }
 
-  async function handleDeletePlayer(playerId) {
+  async function handleAssignExistingPlayerToTeam(e, teamId) {
+    e.preventDefault();
+    if (!assignExisting.player_id) return;
     try {
-      await api.delete(`/api/v1/admin/players/${playerId}`);
+      await api.post(`/api/v1/admin/teams/${teamId}/players`, {
+        player_id: Number(assignExisting.player_id),
+        jersey_number: assignExisting.jersey_number ? Number(assignExisting.jersey_number) : null,
+        position: assignExisting.position,
+      });
+      setAssignExisting({ player_id: '', jersey_number: '', position: 'MID' });
       await loadAdminData();
       triggerRefresh();
+      notify('Existing player assigned to team');
     } catch (err) {
       setErrorMsg(err.message);
     }
+  }
+
+  async function handleTransferPlayerTeam(currentTeamId, playerId, nextTeamId) {
+    if (!nextTeamId || Number(nextTeamId) === currentTeamId) return;
+    try {
+      await api.patch(`/api/v1/admin/teams/${currentTeamId}/players/${playerId}`, {
+        team_id: Number(nextTeamId),
+      });
+      await loadAdminData();
+      triggerRefresh();
+      notify('Player transferred to new team');
+    } catch (err) {
+      setErrorMsg(err.message);
+    }
+  }
+
+  async function handleRemovePlayerFromTeam(teamId, playerId) {
+    try {
+      await api.delete(`/api/v1/admin/teams/${teamId}/players/${playerId}`);
+      await loadAdminData();
+      triggerRefresh();
+      notify('Removed player from this season team');
+    } catch (err) {
+      setErrorMsg(err.message);
+    }
+  }
+
+  // Global Player handlers
+  async function handleCreateGlobalPlayer(e) {
+    e.preventDefault();
+    try {
+      await api.post('/api/v1/admin/players', {
+        name: newGlobalPlayer.name,
+        house_name: newGlobalPlayer.house_name,
+        phone: newGlobalPlayer.phone || null,
+        default_position: newGlobalPlayer.default_position,
+      });
+      setNewGlobalPlayer({ name: '', house_name: '', phone: '', default_position: 'MID' });
+      await loadAdminData();
+      notify('Global player created');
+    } catch (err) {
+      setErrorMsg(err.message);
+    }
+  }
+
+  async function handleQuickAssignPlayer(playerId) {
+    const teamId = quickAssignTeam[playerId];
+    if (!teamId) return;
+    try {
+      const gp = globalPlayers.find((p) => p.id === playerId);
+      await api.post(`/api/v1/admin/teams/${teamId}/players`, {
+        player_id: playerId,
+        position: gp?.default_position || 'MID',
+      });
+      await loadAdminData();
+      triggerRefresh();
+      notify(`Assigned ${gp?.name || 'player'} for ${selectedSeason?.name}`);
+    } catch (err) {
+      setErrorMsg(err.message);
+    }
+  }
+
+  async function handleDeleteGlobalPlayer(playerId) {
+    if (!confirm('Delete this player completely from all seasons?')) return;
+    try {
+      await api.delete(`/api/v1/admin/players/${playerId}/profile`);
+      await loadAdminData();
+      triggerRefresh();
+      notify('Player profile deleted');
+    } catch (err) {
+      setErrorMsg(err.message);
+    }
+  }
+
+  async function handleSpreadsheetImport(e) {
+    const file = e.target.files?.[0];
+    if (!file || !selectedSeasonId) return;
+    setImporting(true);
+    setImportSummary(null);
+    setErrorMsg('');
+    try {
+      const result = await api.uploadPlayers(selectedSeasonId, file, autoCreateTeamsImport);
+      setImportSummary(result);
+      await loadAdminData();
+      triggerRefresh();
+      notify(
+        `Imported: ${result.created_players} new players, ${result.assigned_count} assigned to teams`
+      );
+    } catch (err) {
+      setErrorMsg(err.message || 'Failed to import file');
+    } finally {
+      setImporting(false);
+      e.target.value = '';
+    }
+  }
+
+  function downloadSampleCsv() {
+    const csv = [
+      'player_name,house_name,phone,team_name,jersey_number,position,group_name',
+      'Rashad K,Kallayi House,9876500001,Focus Strikers FC,10,FWD,Group A',
+      'Ameen P,Pallikkara,9876500002,Malabar United,7,MID,Group A',
+      'Niyas M,Meethal House,9876500003,Green Valley Rovers,9,FWD,Group B',
+    ].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'focus_league_players_template.csv';
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   async function handleCreateMatch(e) {
@@ -364,9 +514,20 @@ export function AdminDashboardPage() {
     return <div className="p-8 text-center text-sm text-slate-400">Checking admin access...</div>;
   }
 
+  const filteredGlobalPlayers = globalPlayers.filter((p) => {
+    if (!playerSearch.trim()) return true;
+    const q = playerSearch.trim().toLowerCase();
+    return (
+      p.name.toLowerCase().includes(q) ||
+      (p.house_name || '').toLowerCase().includes(q) ||
+      (p.phone || '').toLowerCase().includes(q)
+    );
+  });
+
   const tabs = [
     { key: 'matches', label: 'Matches', icon: CalendarPlus },
     { key: 'teams', label: 'Teams & Squads', icon: Users },
+    { key: 'players', label: 'Players & Import', icon: UserPlus },
     { key: 'table', label: 'Point Table', icon: Trophy },
     { key: 'sponsors', label: 'Sponsors', icon: Award },
     { key: 'settings', label: 'Seasons', icon: Settings },
@@ -721,68 +882,185 @@ export function AdminDashboardPage() {
                   </div>
 
                   {expanded && (
-                    <div className="border-t border-slate-800 bg-slate-950/60 p-4 space-y-3">
+                    <div className="border-t border-slate-800 bg-slate-950/60 p-4 space-y-4">
+                      {/* Assign existing global player */}
                       <form
-                        onSubmit={(e) => handleAddPlayer(e, team.id)}
-                        className="flex flex-wrap gap-2"
+                        onSubmit={(e) => handleAssignExistingPlayerToTeam(e, team.id)}
+                        className="rounded-xl border border-slate-800 bg-slate-900/70 p-3 space-y-2"
                       >
-                        <input
-                          type="text"
-                          required
-                          value={newPlayer.name}
-                          onChange={(e) => setNewPlayer({ ...newPlayer, name: e.target.value })}
-                          placeholder="Player Name"
-                          className="flex-1 min-w-[160px] rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
-                        />
-                        <input
-                          type="number"
-                          min="1"
-                          max="99"
-                          value={newPlayer.jersey_number}
-                          onChange={(e) =>
-                            setNewPlayer({ ...newPlayer, jersey_number: e.target.value })
-                          }
-                          placeholder="#"
-                          className="w-16 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
-                        />
-                        <select
-                          value={newPlayer.position}
-                          onChange={(e) => setNewPlayer({ ...newPlayer, position: e.target.value })}
-                          className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
-                        >
-                          <option value="GK">GK</option>
-                          <option value="DEF">DEF</option>
-                          <option value="MID">MID</option>
-                          <option value="FWD">FWD</option>
-                        </select>
-                        <button
-                          type="submit"
-                          className="rounded-xl bg-emerald-500 hover:bg-emerald-400 px-3.5 py-2 text-xs font-bold text-slate-950"
-                        >
-                          + Add Player
-                        </button>
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-teal-300">
+                          Assign Existing Player from Directory (for {selectedSeason?.name})
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <select
+                            required
+                            value={assignExisting.player_id}
+                            onChange={(e) =>
+                              setAssignExisting({ ...assignExisting, player_id: e.target.value })
+                            }
+                            className="flex-1 min-w-[200px] rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+                          >
+                            <option value="">Choose player...</option>
+                            {globalPlayers.map((gp) => (
+                              <option key={gp.id} value={gp.id}>
+                                {gp.name}
+                                {gp.house_name ? ` — ${gp.house_name}` : ''}
+                                {gp.phone ? ` (${gp.phone})` : ''}
+                              </option>
+                            ))}
+                          </select>
+                          <input
+                            type="number"
+                            min="1"
+                            max="99"
+                            value={assignExisting.jersey_number}
+                            onChange={(e) =>
+                              setAssignExisting({
+                                ...assignExisting,
+                                jersey_number: e.target.value,
+                              })
+                            }
+                            placeholder="#"
+                            className="w-16 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+                          />
+                          <select
+                            value={assignExisting.position}
+                            onChange={(e) =>
+                              setAssignExisting({ ...assignExisting, position: e.target.value })
+                            }
+                            className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+                          >
+                            <option value="GK">GK</option>
+                            <option value="DEF">DEF</option>
+                            <option value="MID">MID</option>
+                            <option value="FWD">FWD</option>
+                          </select>
+                          <button
+                            type="submit"
+                            className="rounded-xl bg-teal-400 hover:bg-teal-300 px-3.5 py-2 text-xs font-bold text-[#082038]"
+                          >
+                            Assign to Team
+                          </button>
+                        </div>
                       </form>
 
+                      {/* Or create brand new player & add */}
+                      <form
+                        onSubmit={(e) => handleAddNewPlayerToTeam(e, team.id)}
+                        className="rounded-xl border border-slate-800 bg-slate-900/70 p-3 space-y-2"
+                      >
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-400">
+                          Or Create New Player &amp; Add to {team.short_name}
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <input
+                            type="text"
+                            required
+                            value={newPlayer.name}
+                            onChange={(e) => setNewPlayer({ ...newPlayer, name: e.target.value })}
+                            placeholder="Player Name"
+                            className="flex-1 min-w-[140px] rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+                          />
+                          <input
+                            type="text"
+                            value={newPlayer.house_name}
+                            onChange={(e) =>
+                              setNewPlayer({ ...newPlayer, house_name: e.target.value })
+                            }
+                            placeholder="House Name"
+                            className="flex-1 min-w-[130px] rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+                          />
+                          <input
+                            type="text"
+                            value={newPlayer.phone}
+                            onChange={(e) => setNewPlayer({ ...newPlayer, phone: e.target.value })}
+                            placeholder="Phone"
+                            className="w-32 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+                          />
+                          <input
+                            type="number"
+                            min="1"
+                            max="99"
+                            value={newPlayer.jersey_number}
+                            onChange={(e) =>
+                              setNewPlayer({ ...newPlayer, jersey_number: e.target.value })
+                            }
+                            placeholder="#"
+                            className="w-16 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+                          />
+                          <select
+                            value={newPlayer.position}
+                            onChange={(e) =>
+                              setNewPlayer({ ...newPlayer, position: e.target.value })
+                            }
+                            className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+                          >
+                            <option value="GK">GK</option>
+                            <option value="DEF">DEF</option>
+                            <option value="MID">MID</option>
+                            <option value="FWD">FWD</option>
+                          </select>
+                          <button
+                            type="submit"
+                            className="rounded-xl bg-emerald-500 hover:bg-emerald-400 px-3.5 py-2 text-xs font-bold text-slate-950"
+                          >
+                            + Add Player
+                          </button>
+                        </div>
+                      </form>
+
+                      {/* Current squad list with season transfer & remove */}
                       <div className="grid sm:grid-cols-2 gap-2">
                         {team.players.map((p) => (
                           <div
                             key={p.id}
-                            className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-xs"
+                            className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-xs"
                           >
-                            <div>
-                              <span className="font-bold text-slate-400 mr-2">
-                                #{p.jersey_number ?? '-'}
-                              </span>
-                              <span className="font-semibold text-white">{p.name}</span>
-                              <span className="ml-2 text-[10px] text-slate-400">{p.position}</span>
+                            <div className="min-w-0">
+                              <div className="truncate">
+                                <span className="font-bold text-slate-400 mr-1.5">
+                                  #{p.jersey_number ?? '-'}
+                                </span>
+                                <span className="font-semibold text-white">{p.name}</span>
+                                <span className="ml-1.5 text-[10px] text-slate-400">
+                                  {p.position}
+                                </span>
+                              </div>
+                              {(p.house_name || p.phone) && (
+                                <div className="text-[10px] text-slate-400 truncate">
+                                  {p.house_name}
+                                  {p.house_name && p.phone ? ' • ' : ''}
+                                  {p.phone}
+                                </div>
+                              )}
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => handleDeletePlayer(p.id)}
-                              className="text-rose-400 hover:text-rose-300"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
+
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {teams.length > 1 && (
+                                <select
+                                  title="Transfer player to another team in this season"
+                                  value={team.id}
+                                  onChange={(e) =>
+                                    handleTransferPlayerTeam(team.id, p.id, e.target.value)
+                                  }
+                                  className="rounded-lg border border-slate-700 bg-slate-950 px-1.5 py-1 text-[10px] text-slate-300 max-w-[90px]"
+                                >
+                                  {teams.map((opt) => (
+                                    <option key={opt.id} value={opt.id}>
+                                      {opt.short_name}
+                                    </option>
+                                  ))}
+                                </select>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleRemovePlayerFromTeam(team.id, p.id)}
+                                title="Remove from this season's team"
+                                className="text-rose-400 hover:text-rose-300 p-1"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
                           </div>
                         ))}
                       </div>
@@ -791,6 +1069,249 @@ export function AdminDashboardPage() {
                 </div>
               );
             })}
+          </div>
+        </div>
+      )}
+
+      {/* TAB: GLOBAL PLAYERS DIRECTORY & EXCEL/CSV IMPORT */}
+      {tab === 'players' && (
+        <div className="space-y-5">
+          {/* Bulk Import Card */}
+          <div className="rounded-2xl border border-[#097379]/40 bg-[#082038]/60 p-4 sm:p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-widest text-teal-300 flex items-center gap-1.5">
+                  <FileSpreadsheet className="h-4 w-4" />
+                  Bulk Upload Players via Excel (.xlsx) or CSV
+                </h3>
+                <p className="text-xs text-slate-300 mt-1">
+                  Columns supported:{' '}
+                  <code className="text-teal-200">player_name</code>,{' '}
+                  <code className="text-teal-200">house_name</code>,{' '}
+                  <code className="text-teal-200">phone</code>,{' '}
+                  <code className="text-teal-200">team_name</code> (assigns to{' '}
+                  <strong>{selectedSeason?.name}</strong>),{' '}
+                  <code className="text-teal-200">jersey_number</code>,{' '}
+                  <code className="text-teal-200">position</code>,{' '}
+                  <code className="text-teal-200">group_name</code>.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={downloadSampleCsv}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 border border-slate-700 hover:border-teal-400 px-3 py-2 text-xs font-semibold text-teal-200"
+              >
+                <Download className="h-3.5 w-3.5" /> Sample CSV Template
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-4 pt-1">
+              <label className="inline-flex items-center gap-2 rounded-xl bg-teal-400 hover:bg-teal-300 px-4 py-2.5 text-xs font-bold text-[#082038] cursor-pointer">
+                <Upload className="h-4 w-4" />
+                {importing ? 'Importing...' : `Upload Excel / CSV for ${selectedSeason?.name}`}
+                <input
+                  type="file"
+                  accept=".csv,.xlsx,.xlsm"
+                  disabled={importing}
+                  className="hidden"
+                  onChange={handleSpreadsheetImport}
+                />
+              </label>
+
+              <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={autoCreateTeamsImport}
+                  onChange={(e) => setAutoCreateTeamsImport(e.target.checked)}
+                  className="rounded border-slate-700 bg-slate-950 text-teal-400"
+                />
+                Auto-create team in {selectedSeason?.name} if team_name doesn&apos;t exist yet
+              </label>
+            </div>
+
+            {importSummary && (
+              <div className="rounded-xl bg-slate-950/80 border border-teal-500/30 p-3 text-xs text-slate-200 space-y-1">
+                <div className="font-bold text-teal-300">Import Complete:</div>
+                <div className="flex flex-wrap gap-4">
+                  <span>New Players Created: <strong>{importSummary.created_players}</strong></span>
+                  <span>Existing Players Matched: <strong>{importSummary.updated_players}</strong></span>
+                  <span>New Teams Created: <strong>{importSummary.created_teams}</strong></span>
+                  <span>Assigned to {selectedSeason?.name}: <strong>{importSummary.assigned_count}</strong></span>
+                </div>
+                {importSummary.errors?.length > 0 && (
+                  <div className="text-rose-300 text-[11px] pt-1">
+                    {importSummary.errors.join(' | ')}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Create Global Player Form */}
+          <form
+            onSubmit={handleCreateGlobalPlayer}
+            className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 sm:p-5 space-y-3"
+          >
+            <h3 className="text-xs font-bold uppercase tracking-widest text-emerald-400">
+              Create Independent Player Profile
+            </h3>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              <input
+                type="text"
+                required
+                value={newGlobalPlayer.name}
+                onChange={(e) => setNewGlobalPlayer({ ...newGlobalPlayer, name: e.target.value })}
+                placeholder="Player Name (e.g. Rashad)"
+                className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              />
+              <input
+                type="text"
+                value={newGlobalPlayer.house_name}
+                onChange={(e) =>
+                  setNewGlobalPlayer({ ...newGlobalPlayer, house_name: e.target.value })
+                }
+                placeholder="House Name"
+                className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              />
+              <input
+                type="text"
+                value={newGlobalPlayer.phone}
+                onChange={(e) =>
+                  setNewGlobalPlayer({ ...newGlobalPlayer, phone: e.target.value })
+                }
+                placeholder="Phone Number"
+                className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              />
+              <select
+                value={newGlobalPlayer.default_position}
+                onChange={(e) =>
+                  setNewGlobalPlayer({ ...newGlobalPlayer, default_position: e.target.value })
+                }
+                className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              >
+                <option value="GK">GK</option>
+                <option value="DEF">DEF</option>
+                <option value="MID">MID</option>
+                <option value="FWD">FWD</option>
+              </select>
+              <button
+                type="submit"
+                className="rounded-xl bg-emerald-500 hover:bg-emerald-400 px-4 py-2 text-xs font-bold text-slate-950"
+              >
+                + Save Player
+              </button>
+            </div>
+          </form>
+
+          {/* Players Directory with Season History & Quick Assign */}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h3 className="text-xs font-bold uppercase tracking-widest text-slate-300">
+                All Registered Players ({filteredGlobalPlayers.length})
+              </h3>
+              <div className="relative w-full sm:w-72">
+                <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={playerSearch}
+                  onChange={(e) => setPlayerSearch(e.target.value)}
+                  placeholder="Search name, house name or phone..."
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 pl-8 pr-3 py-2 text-xs text-white"
+                />
+              </div>
+            </div>
+
+            <div className="grid gap-3 md:grid-cols-2">
+              {filteredGlobalPlayers.map((gp) => {
+                const currentSeasonEntry = gp.assignments.find(
+                  (a) => a.season_id === selectedSeasonId
+                );
+                return (
+                  <div
+                    key={gp.id}
+                    className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 space-y-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-bold text-sm text-white flex items-center gap-2">
+                          <span className="truncate">{gp.name}</span>
+                          <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300">
+                            {gp.default_position}
+                          </span>
+                        </div>
+                        <div className="text-xs text-slate-400 mt-0.5">
+                          {gp.house_name || 'No house name'}
+                          {gp.phone ? ` • ${gp.phone}` : ''}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteGlobalPlayer(gp.id)}
+                        className="text-rose-400 hover:text-rose-300 p-1"
+                        title="Delete player completely"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+
+                    {/* Season history */}
+                    {gp.assignments.length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        {gp.assignments.map((a) => (
+                          <span
+                            key={`${a.season_id}-${a.team_id}`}
+                            className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium ${
+                              a.season_id === selectedSeasonId
+                                ? 'bg-teal-500/15 text-teal-200 ring-1 ring-teal-500/30'
+                                : 'bg-slate-950 text-slate-300 border border-slate-800'
+                            }`}
+                          >
+                            <strong>{a.season_name}:</strong> {a.team_name}
+                            {a.goals > 0 ? ` • ⚽ ${a.goals}` : ''}
+                            {a.yellow_cards > 0 ? ` • 🟨 ${a.yellow_cards}` : ''}
+                            {a.red_cards > 0 ? ` • 🟥 ${a.red_cards}` : ''}
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="text-[11px] text-slate-500">
+                        Not assigned to any season team yet.
+                      </div>
+                    )}
+
+                    {/* Quick assign / change team for selectedSeason */}
+                    <div className="pt-2 border-t border-slate-800/80 flex items-center gap-2">
+                      <select
+                        value={
+                          quickAssignTeam[gp.id] ??
+                          (currentSeasonEntry ? String(currentSeasonEntry.team_id) : '')
+                        }
+                        onChange={(e) =>
+                          setQuickAssignTeam((prev) => ({ ...prev, [gp.id]: e.target.value }))
+                        }
+                        className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                      >
+                        <option value="">
+                          Select team for {selectedSeason?.name}...
+                        </option>
+                        {teams.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => handleQuickAssignPlayer(gp.id)}
+                        className="rounded-xl bg-teal-400 hover:bg-teal-300 px-3 py-1.5 text-xs font-bold text-[#082038] shrink-0"
+                      >
+                        {currentSeasonEntry ? 'Switch Team' : 'Assign'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}

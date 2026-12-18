@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from .auth import hash_password
 from .config import DEFAULT_ADMIN_PASSWORD, DEFAULT_ADMIN_USERNAME
 from .helpers import recalculate_match_score
-from .models import AdminUser, Match, MatchEvent, Player, Season, Sponsor, Team
+from .models import AdminUser, Match, MatchEvent, Player, Season, Sponsor, Team, TeamPlayer
 
 
 def seed_initial_data(db: Session) -> None:
@@ -32,7 +32,6 @@ def seed_initial_data(db: Session) -> None:
     db.add(season5)
     db.flush()
 
-    # Season 5: 6 teams split into Group A (3 teams) and Group B (3 teams)
     teams_spec = [
         # Group A
         {
@@ -43,12 +42,12 @@ def seed_initial_data(db: Session) -> None:
             "manager_phone": "+91 98765 11001",
             "primary_color": "#097379",
             "players": [
-                ("Arjun Menon", 1, "GK"),
-                ("Faisal Ali", 4, "DEF"),
-                ("Nikhil Raj", 6, "MID"),
-                ("Salman P", 7, "FWD"),
-                ("Jishnu V", 9, "FWD"),
-                ("Anas KT", 10, "MID"),
+                ("Arjun Menon", "Puthiyaveetil", "+91 98765 20001", 1, "GK"),
+                ("Faisal Ali", "Kallayi House", "+91 98765 20002", 4, "DEF"),
+                ("Nikhil Raj", "Thazhe Veedu", "+91 98765 20003", 6, "MID"),
+                ("Salman P", "Puthan Purayil", "+91 98765 20004", 7, "FWD"),
+                ("Jishnu V", "Valiyaveedu", "+91 98765 20005", 9, "FWD"),
+                ("Anas KT", "Karimbil House", "+91 98765 20006", 10, "MID"),
             ],
         },
         {
@@ -59,12 +58,12 @@ def seed_initial_data(db: Session) -> None:
             "manager_phone": "+91 98765 11002",
             "primary_color": "#3b82f6",
             "players": [
-                ("Riyas T", 1, "GK"),
-                ("Afsal C", 3, "DEF"),
-                ("Vishnu S", 8, "MID"),
-                ("Adil Rahman", 11, "FWD"),
-                ("Suhail K", 10, "FWD"),
-                ("Deepak N", 5, "DEF"),
+                ("Riyas T", "Thoppil House", "+91 98765 20007", 1, "GK"),
+                ("Afsal C", "Cherakkal", "+91 98765 20008", 3, "DEF"),
+                ("Vishnu S", "Sree Nilayam", "+91 98765 20009", 8, "MID"),
+                ("Adil Rahman", "Manzil House", "+91 98765 20010", 11, "FWD"),
+                ("Suhail K", "Kunnath House", "+91 98765 20011", 10, "FWD"),
+                ("Deepak N", "Nambiar Veedu", "+91 98765 20012", 5, "DEF"),
             ],
         },
         {
@@ -75,11 +74,11 @@ def seed_initial_data(db: Session) -> None:
             "manager_phone": "+91 98765 11005",
             "primary_color": "#8b5cf6",
             "players": [
-                ("Sanoop K", 1, "GK"),
-                ("Irshad M", 2, "DEF"),
-                ("Ashik V", 8, "MID"),
-                ("Shibin T", 9, "FWD"),
-                ("Ramees P", 11, "FWD"),
+                ("Sanoop K", "Kalarikkal", "+91 98765 20013", 1, "GK"),
+                ("Irshad M", "Mootha Purayil", "+91 98765 20014", 2, "DEF"),
+                ("Ashik V", "Vellora House", "+91 98765 20015", 8, "MID"),
+                ("Shibin T", "Thekkeveedu", "+91 98765 20016", 9, "FWD"),
+                ("Ramees P", "Puthukkudi", "+91 98765 20017", 11, "FWD"),
             ],
         },
         # Group B
@@ -91,12 +90,12 @@ def seed_initial_data(db: Session) -> None:
             "manager_phone": "+91 98765 11003",
             "primary_color": "#22c55e",
             "players": [
-                ("Midhun P", 1, "GK"),
-                ("Shafeeq A", 2, "DEF"),
-                ("Roshan M", 7, "MID"),
-                ("Niyas K", 9, "FWD"),
-                ("Akhil Das", 14, "FWD"),
-                ("Farhan V", 6, "MID"),
+                ("Midhun P", "Poyil House", "+91 98765 20018", 1, "GK"),
+                ("Shafeeq A", "Alakkal", "+91 98765 20019", 2, "DEF"),
+                ("Roshan M", "Meethal House", "+91 98765 20020", 7, "MID"),
+                ("Niyas K", "Koroth House", "+91 98765 20021", 9, "FWD"),
+                ("Akhil Das", "Devaki Nilayam", "+91 98765 20022", 14, "FWD"),
+                ("Farhan V", "Vayalil", "+91 98765 20023", 6, "MID"),
             ],
         },
         {
@@ -107,12 +106,12 @@ def seed_initial_data(db: Session) -> None:
             "manager_phone": "+91 98765 11004",
             "primary_color": "#f59e0b",
             "players": [
-                ("Junaid M", 1, "GK"),
-                ("Pranav K", 4, "DEF"),
-                ("Sabir Ali", 8, "MID"),
-                ("Ameen P", 10, "FWD"),
-                ("Rahul C", 17, "FWD"),
-                ("Bilal S", 5, "DEF"),
+                ("Junaid M", "Makkada House", "+91 98765 20024", 1, "GK"),
+                ("Pranav K", "Kizhakkeveedu", "+91 98765 20025", 4, "DEF"),
+                ("Sabir Ali", "Safa Manzil", "+91 98765 20026", 8, "MID"),
+                ("Ameen P", "Pallikkara", "+91 98765 20027", 10, "FWD"),
+                ("Rahul C", "Choolakkal", "+91 98765 20028", 17, "FWD"),
+                ("Bilal S", "Sulaiman House", "+91 98765 20029", 5, "DEF"),
             ],
         },
         {
@@ -123,11 +122,11 @@ def seed_initial_data(db: Session) -> None:
             "manager_phone": "+91 98765 11006",
             "primary_color": "#ec4899",
             "players": [
-                ("Hisham A", 1, "GK"),
-                ("Sreeraj M", 5, "DEF"),
-                ("Muhsin K", 7, "MID"),
-                ("Ziyad N", 9, "FWD"),
-                ("Vineeth R", 12, "FWD"),
+                ("Hisham A", "Azad Manzil", "+91 98765 20030", 1, "GK"),
+                ("Sreeraj M", "Mankavu", "+91 98765 20031", 5, "DEF"),
+                ("Muhsin K", "Kottappuram", "+91 98765 20032", 7, "MID"),
+                ("Ziyad N", "Noor Mahal", "+91 98765 20033", 9, "FWD"),
+                ("Vineeth R", "Raghava Vilas", "+91 98765 20034", 12, "FWD"),
             ],
         },
     ]
@@ -146,16 +145,25 @@ def seed_initial_data(db: Session) -> None:
         db.add(team)
         db.flush()
         players = []
-        for pname, jersey, pos in spec["players"]:
-            pl = Player(team_id=team.id, name=pname, jersey_number=jersey, position=pos)
+        for pname, house, phone, jersey, pos in spec["players"]:
+            pl = Player(name=pname, house_name=house, phone=phone, default_position=pos)
             db.add(pl)
+            db.flush()
+            db.add(
+                TeamPlayer(
+                    season_id=season5.id,
+                    team_id=team.id,
+                    player_id=pl.id,
+                    jersey_number=jersey,
+                    position=pos,
+                )
+            )
             players.append(pl)
         db.flush()
         created_teams.append((team, players))
 
     now = datetime.now(timezone.utc)
 
-    # Match 1 (Group A): Completed earlier today (Focus Strikers 3 - 2 Malabar United)
     m1 = Match(
         season_id=season5.id,
         home_team_id=created_teams[0][0].id,
@@ -181,7 +189,6 @@ def seed_initial_data(db: Session) -> None:
     db.flush()
     recalculate_match_score(db, m1)
 
-    # Match 2 (Group B): LIVE right now in 2nd Half (Green Valley Rovers 1 - 1 Coastal Eagles)
     m2 = Match(
         season_id=season5.id,
         home_team_id=created_teams[3][0].id,
@@ -205,7 +212,6 @@ def seed_initial_data(db: Session) -> None:
     db.flush()
     recalculate_match_score(db, m2)
 
-    # Match 3 (Group A): Upcoming next
     m3 = Match(
         season_id=season5.id,
         home_team_id=created_teams[0][0].id,
@@ -216,7 +222,6 @@ def seed_initial_data(db: Session) -> None:
         kickoff_at=now + timedelta(hours=1),
         status="SCHEDULED",
     )
-    # Match 4 (Group B): Upcoming later
     m4 = Match(
         season_id=season5.id,
         home_team_id=created_teams[4][0].id,
@@ -229,7 +234,6 @@ def seed_initial_data(db: Session) -> None:
     )
     db.add_all([m3, m4])
 
-    # Sample Sponsors (editable/deletable from Admin)
     db.add_all(
         [
             Sponsor(

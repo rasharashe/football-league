@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from ..database import get_db
 from ..helpers import get_match_with_relations, serialize_match, serialize_team
-from ..models import Match, MatchEvent, Player, Season, Sponsor, Team
+from ..models import Match, MatchEvent, Season, Sponsor, Team, TeamPlayer
 from ..schemas import (
     GroupStandingsOut,
     MatchOut,
@@ -69,15 +69,12 @@ def list_season_matches(
         filtered = []
         for m in matches:
             ko = m.kickoff_at
-            if ko.tzinfo is not None:
-                ko_date = ko.astimezone().date()
-            else:
-                ko_date = ko.date()
+            ko_date = ko.astimezone().date() if ko.tzinfo is not None else ko.date()
             if ko_date == now_local or m.status in {"FIRST_HALF", "HALF_TIME", "SECOND_HALF"}:
                 filtered.append(m)
         matches = filtered
 
-    return [serialize_match(m) for m in matches]
+    return [serialize_match(m, db) for m in matches]
 
 
 @router.get("/matches/{match_id}", response_model=MatchOut)
@@ -85,7 +82,7 @@ def get_match(match_id: int, db: Session = Depends(get_db)):
     match = get_match_with_relations(db, match_id)
     if not match:
         raise HTTPException(status_code=404, detail="Match not found")
-    return serialize_match(match)
+    return serialize_match(match, db)
 
 
 @router.get("/seasons/{season_id}/standings", response_model=List[StandingsRow])
@@ -108,7 +105,7 @@ def get_season_grouped_standings(season_id: int, db: Session = Depends(get_db)):
 def list_season_teams(season_id: int, db: Session = Depends(get_db)):
     teams = (
         db.query(Team)
-        .options(joinedload(Team.players))
+        .options(joinedload(Team.roster_entries).joinedload(TeamPlayer.player))
         .filter(Team.season_id == season_id)
         .order_by(Team.name.asc())
         .all()
@@ -120,7 +117,7 @@ def list_season_teams(season_id: int, db: Session = Depends(get_db)):
 def get_team(team_id: int, db: Session = Depends(get_db)):
     team = (
         db.query(Team)
-        .options(joinedload(Team.players))
+        .options(joinedload(Team.roster_entries).joinedload(TeamPlayer.player))
         .filter(Team.id == team_id)
         .first()
     )
@@ -131,11 +128,10 @@ def get_team(team_id: int, db: Session = Depends(get_db)):
 
 @router.get("/seasons/{season_id}/top-scorers", response_model=List[TopScorerRow])
 def get_top_scorers(season_id: int, db: Session = Depends(get_db)):
-    players = (
-        db.query(Player)
-        .join(Team, Player.team_id == Team.id)
-        .options(joinedload(Player.team))
-        .filter(Team.season_id == season_id)
+    roster_rows = (
+        db.query(TeamPlayer)
+        .options(joinedload(TeamPlayer.player), joinedload(TeamPlayer.team))
+        .filter(TeamPlayer.season_id == season_id)
         .all()
     )
     events = (
@@ -156,27 +152,53 @@ def get_top_scorers(season_id: int, db: Session = Depends(get_db)):
             stats[ev.player_id]["red_cards"] += 1
 
     rows: List[TopScorerRow] = []
-    for p in players:
-        st = stats.get(p.id)
-        if not st:
+    seen_player_ids = set()
+    for rp in roster_rows:
+        if not rp.player or not rp.team:
             continue
-        if st["goals"] == 0 and st["yellow_cards"] == 0 and st["red_cards"] == 0:
+        st = stats.get(rp.player_id)
+        if not st or (st["goals"] == 0 and st["yellow_cards"] == 0 and st["red_cards"] == 0):
             continue
+        seen_player_ids.add(rp.player_id)
         rows.append(
             TopScorerRow(
-                player_id=p.id,
-                player_name=p.name,
-                jersey_number=p.jersey_number,
-                position=p.position,
-                team_id=p.team.id,
-                team_name=p.team.name,
-                short_name=p.team.short_name,
-                primary_color=p.team.primary_color,
+                player_id=rp.player.id,
+                player_name=rp.player.name,
+                jersey_number=rp.jersey_number,
+                position=rp.position,
+                team_id=rp.team.id,
+                team_name=rp.team.name,
+                short_name=rp.team.short_name,
+                primary_color=rp.team.primary_color,
                 goals=st["goals"],
                 yellow_cards=st["yellow_cards"],
                 red_cards=st["red_cards"],
             )
         )
+
+    # Also include any event player if removed from roster but has season events
+    for ev in events:
+        if ev.player_id and ev.player_id not in seen_player_ids and ev.player and ev.team:
+            st = stats.get(ev.player_id)
+            if not st:
+                continue
+            seen_player_ids.add(ev.player_id)
+            rows.append(
+                TopScorerRow(
+                    player_id=ev.player.id,
+                    player_name=ev.player.name,
+                    jersey_number=None,
+                    position=ev.player.default_position or "MID",
+                    team_id=ev.team.id,
+                    team_name=ev.team.name,
+                    short_name=ev.team.short_name,
+                    primary_color=ev.team.primary_color,
+                    goals=st["goals"],
+                    yellow_cards=st["yellow_cards"],
+                    red_cards=st["red_cards"],
+                )
+            )
+
     rows.sort(key=lambda r: (-r.goals, r.yellow_cards + r.red_cards, r.player_name.lower()))
     return rows
 

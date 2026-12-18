@@ -1,22 +1,43 @@
-import os
+import csv
+import io
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import List, Optional
+from typing import Dict, List, Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from openpyxl import load_workbook
+from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
 from ..auth import get_current_admin
 from ..config import UPLOAD_DIR
 from ..database import get_db
-from ..helpers import get_match_with_relations, recalculate_match_score, serialize_match, serialize_team
-from ..models import AdminUser, Match, MatchEvent, Player, Season, Sponsor, TableAdjustment, Team
+from ..helpers import (
+    get_match_with_relations,
+    recalculate_match_score,
+    serialize_global_player,
+    serialize_match,
+    serialize_team,
+)
+from ..models import (
+    Match,
+    MatchEvent,
+    Player,
+    Season,
+    Sponsor,
+    TableAdjustment,
+    Team,
+    TeamPlayer,
+)
 from ..schemas import (
+    BulkImportResult,
     CarryOverTeamsRequest,
+    GlobalPlayerCreate,
+    GlobalPlayerOut,
+    GlobalPlayerUpdate,
     MatchCreate,
     MatchEventCreate,
-    MatchEventOut,
     MatchOut,
     MatchPhaseUpdate,
     MatchUpdate,
@@ -45,9 +66,12 @@ router = APIRouter(
 )
 
 ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".svg", ".gif"}
+VALID_POSITIONS = {"GK", "DEF", "MID", "FWD"}
 
 
-async def _broadcast_update(event_name: str, season_id: Optional[int] = None, match_id: Optional[int] = None) -> None:
+async def _broadcast_update(
+    event_name: str, season_id: Optional[int] = None, match_id: Optional[int] = None
+) -> None:
     await manager.broadcast(
         {
             "type": event_name,
@@ -58,25 +82,97 @@ async def _broadcast_update(event_name: str, season_id: Optional[int] = None, ma
     )
 
 
-# ---------- Uploads ----------
+def _normalize_phone(phone: Optional[str]) -> Optional[str]:
+    if not phone:
+        return None
+    cleaned = str(phone).strip()
+    return cleaned or None
 
-@router.post("/uploads")
-async def upload_image(file: UploadFile = File(...)):
-    ext = Path(file.filename or "").suffix.lower()
-    if ext not in ALLOWED_IMAGE_EXTENSIONS:
-        raise HTTPException(
-            status_code=400,
-            detail="Unsupported file type. Allowed: png, jpg, jpeg, webp, svg, gif",
+
+def _find_or_create_global_player(
+    db: Session,
+    name: str,
+    house_name: str = "",
+    phone: Optional[str] = None,
+    default_position: str = "MID",
+) -> tuple[Player, bool]:
+    """Return (player, created). Matches by phone first, then name+house_name."""
+    clean_name = name.strip()
+    clean_house = house_name.strip()
+    clean_phone = _normalize_phone(phone)
+    pos = default_position.upper() if default_position and default_position.upper() in VALID_POSITIONS else "MID"
+
+    existing: Optional[Player] = None
+    if clean_phone:
+        existing = db.query(Player).filter(Player.phone == clean_phone).first()
+    if not existing and clean_house:
+        existing = (
+            db.query(Player)
+            .filter(
+                func.lower(Player.name) == clean_name.lower(),
+                func.lower(Player.house_name) == clean_house.lower(),
+            )
+            .first()
         )
-    content = await file.read()
-    if len(content) > 5 * 1024 * 1024:
-        raise HTTPException(status_code=400, detail="File too large (max 5MB)")
+    if not existing and not clean_phone and not clean_house:
+        existing = (
+            db.query(Player)
+            .filter(func.lower(Player.name) == clean_name.lower(), Player.house_name == "")
+            .first()
+        )
 
-    filename = f"{uuid.uuid4().hex}{ext}"
-    dest = UPLOAD_DIR / filename
-    with open(dest, "wb") as f:
-        f.write(content)
-    return {"url": f"/uploads/{filename}"}
+    if existing:
+        if clean_house and not existing.house_name:
+            existing.house_name = clean_house
+        if clean_phone and not existing.phone:
+            existing.phone = clean_phone
+        return existing, False
+
+    player = Player(
+        name=clean_name,
+        house_name=clean_house,
+        phone=clean_phone,
+        default_position=pos,
+    )
+    db.add(player)
+    db.flush()
+    return player, True
+
+
+def _assign_player_to_team(
+    db: Session,
+    season_id: int,
+    team_id: int,
+    player: Player,
+    jersey_number: Optional[int] = None,
+    position: Optional[str] = None,
+) -> TeamPlayer:
+    pos = (position or player.default_position or "MID").upper()
+    if pos not in VALID_POSITIONS:
+        pos = "MID"
+
+    entry = (
+        db.query(TeamPlayer)
+        .filter(TeamPlayer.season_id == season_id, TeamPlayer.player_id == player.id)
+        .first()
+    )
+    if entry:
+        entry.team_id = team_id
+        if jersey_number is not None:
+            entry.jersey_number = jersey_number
+        if position:
+            entry.position = pos
+    else:
+        entry = TeamPlayer(
+            season_id=season_id,
+            team_id=team_id,
+            player_id=player.id,
+            jersey_number=jersey_number,
+            position=pos,
+        )
+        db.add(entry)
+    db.flush()
+    return entry
 
 
 def _copy_teams_between_seasons(
@@ -88,7 +184,7 @@ def _copy_teams_between_seasons(
 ) -> int:
     source_query = (
         db.query(Team)
-        .options(joinedload(Team.players))
+        .options(joinedload(Team.roster_entries).joinedload(TeamPlayer.player))
         .filter(Team.season_id == source_season_id)
     )
     if team_ids:
@@ -117,18 +213,41 @@ def _copy_teams_between_seasons(
         db.add(cloned_team)
         db.flush()
         if include_players:
-            for p in src.players:
-                db.add(
-                    Player(
-                        team_id=cloned_team.id,
-                        name=p.name,
-                        jersey_number=p.jersey_number,
-                        position=p.position,
-                    )
+            for rp in src.roster_entries:
+                if not rp.player:
+                    continue
+                _assign_player_to_team(
+                    db,
+                    season_id=target_season_id,
+                    team_id=cloned_team.id,
+                    player=rp.player,
+                    jersey_number=rp.jersey_number,
+                    position=rp.position,
                 )
         existing_names.add(src.name.strip().lower())
         copied_count += 1
     return copied_count
+
+
+# ---------- Uploads ----------
+
+@router.post("/uploads")
+async def upload_image(file: UploadFile = File(...)):
+    ext = Path(file.filename or "").suffix.lower()
+    if ext not in ALLOWED_IMAGE_EXTENSIONS:
+        raise HTTPException(
+            status_code=400,
+            detail="Unsupported file type. Allowed: png, jpg, jpeg, webp, svg, gif",
+        )
+    content = await file.read()
+    if len(content) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="File too large (max 5MB)")
+
+    filename = f"{uuid.uuid4().hex}{ext}"
+    dest = UPLOAD_DIR / filename
+    with open(dest, "wb") as f:
+        f.write(content)
+    return {"url": f"/uploads/{filename}"}
 
 
 # ---------- Seasons ----------
@@ -207,13 +326,13 @@ async def delete_season(season_id: int, db: Session = Depends(get_db)):
     await _broadcast_update("seasons_updated")
 
 
-# ---------- Teams & Players ----------
+# ---------- Teams & Season Roster ----------
 
 @router.get("/seasons/{season_id}/teams", response_model=List[TeamAdminOut])
 def list_admin_teams(season_id: int, db: Session = Depends(get_db)):
     teams = (
         db.query(Team)
-        .options(joinedload(Team.players))
+        .options(joinedload(Team.roster_entries).joinedload(TeamPlayer.player))
         .filter(Team.season_id == season_id)
         .order_by(Team.name.asc())
         .all()
@@ -238,14 +357,24 @@ async def create_team(payload: TeamCreate, db: Session = Depends(get_db)):
     )
     db.add(team)
     db.commit()
-    db.refresh(team)
+    team = (
+        db.query(Team)
+        .options(joinedload(Team.roster_entries).joinedload(TeamPlayer.player))
+        .filter(Team.id == team.id)
+        .first()
+    )
     await _broadcast_update("teams_updated", season_id=team.season_id)
     return serialize_team(db, team, include_private=True)
 
 
 @router.patch("/teams/{team_id}", response_model=TeamAdminOut)
 async def update_team(team_id: int, payload: TeamUpdate, db: Session = Depends(get_db)):
-    team = db.query(Team).options(joinedload(Team.players)).filter(Team.id == team_id).first()
+    team = (
+        db.query(Team)
+        .options(joinedload(Team.roster_entries).joinedload(TeamPlayer.player))
+        .filter(Team.id == team_id)
+        .first()
+    )
     if not team:
         raise HTTPException(status_code=404, detail="Team not found")
     data = payload.model_dump(exclude_unset=True)
@@ -270,57 +399,349 @@ async def delete_team(team_id: int, db: Session = Depends(get_db)):
     await _broadcast_update("teams_updated", season_id=season_id)
 
 
-@router.post("/teams/{team_id}/players", response_model=PlayerOut, status_code=status.HTTP_201_CREATED)
-async def create_player(team_id: int, payload: PlayerCreate, db: Session = Depends(get_db)):
-    team = db.query(Team).filter(Team.id == team_id).first()
-    if not team:
-        raise HTTPException(status_code=404, detail="Team not found")
+# ---------- Global Player Directory & Bulk Excel/CSV Import ----------
+
+@router.get("/players", response_model=List[GlobalPlayerOut])
+def list_global_players(
+    search: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+):
+    query = db.query(Player).options(
+        joinedload(Player.season_assignments).joinedload(TeamPlayer.team),
+        joinedload(Player.season_assignments).joinedload(TeamPlayer.season),
+    )
+    if search and search.strip():
+        term = f"%{search.strip().lower()}%"
+        query = query.filter(
+            func.lower(Player.name).like(term)
+            | func.lower(Player.house_name).like(term)
+            | func.lower(func.coalesce(Player.phone, "")).like(term)
+        )
+    players = query.order_by(Player.name.asc()).all()
+    return [serialize_global_player(db, p) for p in players]
+
+
+@router.post("/players", response_model=GlobalPlayerOut, status_code=status.HTTP_201_CREATED)
+async def create_global_player(payload: GlobalPlayerCreate, db: Session = Depends(get_db)):
     player = Player(
-        team_id=team_id,
         name=payload.name.strip(),
-        jersey_number=payload.jersey_number,
-        position=payload.position,
+        house_name=payload.house_name.strip(),
+        phone=_normalize_phone(payload.phone),
+        default_position=payload.default_position,
     )
     db.add(player)
     db.commit()
-    db.refresh(player)
-    await _broadcast_update("teams_updated", season_id=team.season_id)
-    return PlayerOut(
-        id=player.id,
-        team_id=player.team_id,
-        name=player.name,
-        jersey_number=player.jersey_number,
-        position=player.position,
+    player = (
+        db.query(Player)
+        .options(
+            joinedload(Player.season_assignments).joinedload(TeamPlayer.team),
+            joinedload(Player.season_assignments).joinedload(TeamPlayer.season),
+        )
+        .filter(Player.id == player.id)
+        .first()
     )
+    return serialize_global_player(db, player)
 
 
-@router.patch("/players/{player_id}", response_model=PlayerOut)
-async def update_player(player_id: int, payload: PlayerUpdate, db: Session = Depends(get_db)):
-    player = db.query(Player).options(joinedload(Player.team)).filter(Player.id == player_id).first()
+@router.patch("/players/{player_id}/profile", response_model=GlobalPlayerOut)
+async def update_global_player(
+    player_id: int, payload: GlobalPlayerUpdate, db: Session = Depends(get_db)
+):
+    player = db.query(Player).filter(Player.id == player_id).first()
     if not player:
         raise HTTPException(status_code=404, detail="Player not found")
     data = payload.model_dump(exclude_unset=True)
-    for k, v in data.items():
-        setattr(player, k, v)
+    if "name" in data and data["name"] is not None:
+        player.name = data["name"].strip()
+    if "house_name" in data and data["house_name"] is not None:
+        player.house_name = data["house_name"].strip()
+    if "phone" in data:
+        player.phone = _normalize_phone(data["phone"])
+    if "default_position" in data and data["default_position"] is not None:
+        player.default_position = data["default_position"]
     db.commit()
-    db.refresh(player)
-    await _broadcast_update("teams_updated", season_id=player.team.season_id)
-    return PlayerOut(
-        id=player.id,
-        team_id=player.team_id,
-        name=player.name,
-        jersey_number=player.jersey_number,
-        position=player.position,
+    player = (
+        db.query(Player)
+        .options(
+            joinedload(Player.season_assignments).joinedload(TeamPlayer.team),
+            joinedload(Player.season_assignments).joinedload(TeamPlayer.season),
+        )
+        .filter(Player.id == player.id)
+        .first()
+    )
+    await _broadcast_update("teams_updated")
+    return serialize_global_player(db, player)
+
+
+@router.delete("/players/{player_id}/profile", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_global_player(player_id: int, db: Session = Depends(get_db)):
+    player = db.query(Player).filter(Player.id == player_id).first()
+    if not player:
+        raise HTTPException(status_code=404, detail="Player not found")
+    db.delete(player)
+    db.commit()
+    await _broadcast_update("teams_updated")
+
+
+@router.post("/seasons/{season_id}/import-players", response_model=BulkImportResult)
+async def import_players_spreadsheet(
+    season_id: int,
+    file: UploadFile = File(...),
+    auto_create_teams: bool = Form(True),
+    db: Session = Depends(get_db),
+):
+    season = db.query(Season).filter(Season.id == season_id).first()
+    if not season:
+        raise HTTPException(status_code=404, detail="Season not found")
+
+    filename = (file.filename or "").lower()
+    raw_bytes = await file.read()
+    rows_dicts: List[Dict[str, str]] = []
+
+    if filename.endswith(".csv"):
+        try:
+            text_data = raw_bytes.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text_data = raw_bytes.decode("latin-1")
+        reader = csv.DictReader(io.StringIO(text_data))
+        for r in reader:
+            rows_dicts.append({str(k or "").strip().lower(): str(v or "").strip() for k, v in r.items()})
+    elif filename.endswith(".xlsx") or filename.endswith(".xlsm"):
+        wb = load_workbook(filename=io.BytesIO(raw_bytes), data_only=True)
+        ws = wb.active
+        iter_rows = list(ws.iter_rows(values_only=True))
+        if not iter_rows:
+            raise HTTPException(status_code=400, detail="Excel file is empty")
+        headers = [str(h or "").strip().lower() for h in iter_rows[0]]
+        for vals in iter_rows[1:]:
+            row_map = {}
+            for idx, h in enumerate(headers):
+                if not h:
+                    continue
+                val = vals[idx] if idx < len(vals) else ""
+                row_map[h] = "" if val is None else str(val).strip()
+            rows_dicts.append(row_map)
+    else:
+        raise HTTPException(status_code=400, detail="Please upload a .csv or .xlsx file")
+
+    def pick(row: Dict[str, str], keys: List[str]) -> str:
+        for k in keys:
+            if k in row and row[k]:
+                return row[k]
+            # Also match with spaces/underscores normalized
+            norm_k = k.replace("_", "").replace(" ", "")
+            for rk, rv in row.items():
+                if rk.replace("_", "").replace(" ", "") == norm_k and rv:
+                    return rv
+        return ""
+
+    existing_teams = {
+        t.name.strip().lower(): t
+        for t in db.query(Team).filter(Team.season_id == season_id).all()
+    }
+
+    created_players = 0
+    updated_players = 0
+    created_teams = 0
+    assigned_count = 0
+    skipped_rows = 0
+    errors: List[str] = []
+
+    for row_idx, row in enumerate(rows_dicts, start=2):
+        player_name = pick(row, ["player_name", "name", "player"])
+        if not player_name:
+            skipped_rows += 1
+            continue
+
+        house_name = pick(row, ["house_name", "house", "address"])
+        phone = pick(row, ["phone", "phone_number", "mobile", "contact"])
+        team_name = pick(row, ["team_name", "team", "club"])
+        group_name = pick(row, ["group_name", "group"]) or "Group A"
+        pos_raw = pick(row, ["position", "pos"]).upper()
+        position = pos_raw if pos_raw in VALID_POSITIONS else "MID"
+        jersey_raw = pick(row, ["jersey_number", "jersey", "number", "no", "#"])
+        jersey_number: Optional[int] = None
+        if jersey_raw:
+            try:
+                num = int(float(jersey_raw))
+                if 1 <= num <= 99:
+                    jersey_number = num
+            except ValueError:
+                pass
+
+        # Clean float-like phone numbers from Excel (e.g. 9876543210.0)
+        if phone.endswith(".0") and phone[:-2].isdigit():
+            phone = phone[:-2]
+
+        player, was_created = _find_or_create_global_player(
+            db,
+            name=player_name,
+            house_name=house_name,
+            phone=phone,
+            default_position=position,
+        )
+        if was_created:
+            created_players += 1
+        else:
+            updated_players += 1
+
+        if team_name:
+            t_key = team_name.strip().lower()
+            team = existing_teams.get(t_key)
+            if not team:
+                if auto_create_teams:
+                    short_base = "".join(ch for ch in team_name.upper() if ch.isalnum())[:3] or "TM"
+                    team = Team(
+                        season_id=season_id,
+                        name=team_name.strip(),
+                        short_name=short_base,
+                        manager_name="",
+                        group_name=group_name,
+                    )
+                    db.add(team)
+                    db.flush()
+                    existing_teams[t_key] = team
+                    created_teams += 1
+                else:
+                    errors.append(f"Row {row_idx}: Team '{team_name}' not found in season")
+                    continue
+
+            _assign_player_to_team(
+                db,
+                season_id=season_id,
+                team_id=team.id,
+                player=player,
+                jersey_number=jersey_number,
+                position=position,
+            )
+            assigned_count += 1
+
+    db.commit()
+    await _broadcast_update("teams_updated", season_id=season_id)
+    return BulkImportResult(
+        created_players=created_players,
+        updated_players=updated_players,
+        created_teams=created_teams,
+        assigned_count=assigned_count,
+        skipped_rows=skipped_rows,
+        errors=errors,
     )
 
 
-@router.delete("/players/{player_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_player(player_id: int, db: Session = Depends(get_db)):
-    player = db.query(Player).options(joinedload(Player.team)).filter(Player.id == player_id).first()
-    if not player:
-        raise HTTPException(status_code=404, detail="Player not found")
-    season_id = player.team.season_id
-    db.delete(player)
+# ---------- Team Squad Assignment Endpoints ----------
+
+@router.post("/teams/{team_id}/players", response_model=PlayerOut, status_code=status.HTTP_201_CREATED)
+async def add_or_assign_player_to_team(
+    team_id: int, payload: PlayerCreate, db: Session = Depends(get_db)
+):
+    team = db.query(Team).filter(Team.id == team_id).first()
+    if not team:
+        raise HTTPException(status_code=404, detail="Team not found")
+
+    if payload.player_id is not None:
+        player = db.query(Player).filter(Player.id == payload.player_id).first()
+        if not player:
+            raise HTTPException(status_code=404, detail="Global player not found")
+    elif payload.name and payload.name.strip():
+        player, _ = _find_or_create_global_player(
+            db,
+            name=payload.name,
+            house_name=payload.house_name,
+            phone=payload.phone,
+            default_position=payload.position,
+        )
+    else:
+        raise HTTPException(status_code=400, detail="Provide either player_id or player name")
+
+    entry = _assign_player_to_team(
+        db,
+        season_id=team.season_id,
+        team_id=team.id,
+        player=player,
+        jersey_number=payload.jersey_number,
+        position=payload.position,
+    )
+    db.commit()
+    await _broadcast_update("teams_updated", season_id=team.season_id)
+    return PlayerOut(
+        id=player.id,
+        team_id=team.id,
+        season_id=team.season_id,
+        name=player.name,
+        house_name=player.house_name or "",
+        jersey_number=entry.jersey_number,
+        position=entry.position,
+    )
+
+
+@router.patch("/teams/{team_id}/players/{player_id}", response_model=PlayerOut)
+async def update_team_player(
+    team_id: int,
+    player_id: int,
+    payload: PlayerUpdate,
+    db: Session = Depends(get_db),
+):
+    team = db.query(Team).filter(Team.id == team_id).first()
+    if not team:
+        raise HTTPException(status_code=404, detail="Team not found")
+    entry = (
+        db.query(TeamPlayer)
+        .options(joinedload(TeamPlayer.player))
+        .filter(TeamPlayer.team_id == team_id, TeamPlayer.player_id == player_id)
+        .first()
+    )
+    if not entry:
+        raise HTTPException(status_code=404, detail="Player not assigned to this team")
+
+    data = payload.model_dump(exclude_unset=True)
+    if "name" in data and data["name"]:
+        entry.player.name = data["name"].strip()
+    if "house_name" in data and data["house_name"] is not None:
+        entry.player.house_name = data["house_name"].strip()
+    if "phone" in data:
+        entry.player.phone = _normalize_phone(data["phone"])
+    if "jersey_number" in data:
+        entry.jersey_number = data["jersey_number"]
+    if "position" in data and data["position"]:
+        entry.position = data["position"]
+    if "team_id" in data and data["team_id"] and data["team_id"] != team_id:
+        new_team = (
+            db.query(Team)
+            .filter(Team.id == data["team_id"], Team.season_id == team.season_id)
+            .first()
+        )
+        if not new_team:
+            raise HTTPException(status_code=400, detail="Target team must be in the same season")
+        entry.team_id = new_team.id
+
+    db.commit()
+    await _broadcast_update("teams_updated", season_id=team.season_id)
+    return PlayerOut(
+        id=entry.player.id,
+        team_id=entry.team_id,
+        season_id=entry.season_id,
+        name=entry.player.name,
+        house_name=entry.player.house_name or "",
+        jersey_number=entry.jersey_number,
+        position=entry.position,
+    )
+
+
+@router.delete("/teams/{team_id}/players/{player_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def remove_player_from_team(
+    team_id: int,
+    player_id: int,
+    db: Session = Depends(get_db),
+):
+    entry = (
+        db.query(TeamPlayer)
+        .filter(TeamPlayer.team_id == team_id, TeamPlayer.player_id == player_id)
+        .first()
+    )
+    if not entry:
+        raise HTTPException(status_code=404, detail="Player assignment not found")
+    season_id = entry.season_id
+    db.delete(entry)
     db.commit()
     await _broadcast_update("teams_updated", season_id=season_id)
 
@@ -351,7 +772,7 @@ async def create_match(payload: MatchCreate, db: Session = Depends(get_db)):
     db.commit()
     full_match = get_match_with_relations(db, match.id)
     await _broadcast_update("match_updated", season_id=match.season_id, match_id=match.id)
-    return serialize_match(full_match)
+    return serialize_match(full_match, db)
 
 
 @router.post("/seasons/{season_id}/generate-semifinals", response_model=List[MatchOut])
@@ -400,8 +821,8 @@ async def generate_semifinals(season_id: int, db: Session = Depends(get_db)):
     db.commit()
     await _broadcast_update("match_updated", season_id=season_id)
     return [
-        serialize_match(get_match_with_relations(db, sf1.id)),
-        serialize_match(get_match_with_relations(db, sf2.id)),
+        serialize_match(get_match_with_relations(db, sf1.id), db),
+        serialize_match(get_match_with_relations(db, sf2.id), db),
     ]
 
 
@@ -418,7 +839,7 @@ async def update_match(match_id: int, payload: MatchUpdate, db: Session = Depend
     db.commit()
     full_match = get_match_with_relations(db, match.id)
     await _broadcast_update("match_updated", season_id=match.season_id, match_id=match.id)
-    return serialize_match(full_match)
+    return serialize_match(full_match, db)
 
 
 @router.patch("/matches/{match_id}/phase", response_model=MatchOut)
@@ -436,7 +857,7 @@ async def update_match_phase(match_id: int, payload: MatchPhaseUpdate, db: Sessi
     db.commit()
     full_match = get_match_with_relations(db, match.id)
     await _broadcast_update("match_updated", season_id=match.season_id, match_id=match.id)
-    return serialize_match(full_match)
+    return serialize_match(full_match, db)
 
 
 @router.post("/matches/{match_id}/events", response_model=MatchOut, status_code=status.HTTP_201_CREATED)
@@ -448,19 +869,20 @@ async def add_match_event(match_id: int, payload: MatchEventCreate, db: Session 
         raise HTTPException(status_code=400, detail="Team does not belong to this match")
 
     if payload.player_id is not None:
-        player = db.query(Player).filter(Player.id == payload.player_id, Player.team_id == payload.team_id).first()
-        if not player:
+        roster_entry = (
+            db.query(TeamPlayer)
+            .filter(
+                TeamPlayer.season_id == match.season_id,
+                TeamPlayer.team_id == payload.team_id,
+                TeamPlayer.player_id == payload.player_id,
+            )
+            .first()
+        )
+        if not roster_entry:
             raise HTTPException(status_code=400, detail="Player does not belong to the selected team")
 
-    # Auto-detect half from current match status if not explicitly passed
-    half = payload.half
-    if not half:
-        if match.status == "SECOND_HALF":
-            half = "SECOND_HALF"
-        else:
-            half = "FIRST_HALF"
+    half = payload.half or ("SECOND_HALF" if match.status == "SECOND_HALF" else "FIRST_HALF")
 
-    # If match is still SCHEDULED and admin records an event, move to FIRST_HALF automatically
     if match.status == "SCHEDULED":
         match.status = "FIRST_HALF"
         match.half_started_at = datetime.now(timezone.utc)
@@ -480,7 +902,7 @@ async def add_match_event(match_id: int, payload: MatchEventCreate, db: Session 
 
     full_match = get_match_with_relations(db, match.id)
     await _broadcast_update("match_updated", season_id=match.season_id, match_id=match.id)
-    return serialize_match(full_match)
+    return serialize_match(full_match, db)
 
 
 @router.delete("/events/{event_id}", response_model=MatchOut)
@@ -496,7 +918,7 @@ async def delete_match_event(event_id: int, db: Session = Depends(get_db)):
 
     full_match = get_match_with_relations(db, match.id)
     await _broadcast_update("match_updated", season_id=match.season_id, match_id=match.id)
-    return serialize_match(full_match)
+    return serialize_match(full_match, db)
 
 
 @router.delete("/matches/{match_id}", status_code=status.HTTP_204_NO_CONTENT)

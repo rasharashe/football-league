@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import FRONTEND_DIST_DIR, UPLOAD_DIR
 from .database import Base, SessionLocal, engine
+from .migrations import run_startup_migrations
 from .routers import admin, auth, public
 from .seed import seed_initial_data
 from .ws import manager
@@ -16,6 +17,7 @@ from .ws import manager
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
+    run_startup_migrations(engine)
     db = SessionLocal()
     try:
         seed_initial_data(db)

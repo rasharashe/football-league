@@ -65,6 +65,15 @@ export const api = {
     fd.append('file', file);
     return request('/api/v1/admin/uploads', { method: 'POST', body: fd });
   },
+  uploadPlayers: (seasonId, file, autoCreateTeams = true) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('auto_create_teams', autoCreateTeams ? 'true' : 'false');
+    return request(`/api/v1/admin/seasons/${seasonId}/import-players`, {
+      method: 'POST',
+      body: fd,
+    });
+  },
 };
 
 export function createLiveSocket(onMessage, onStatusChange) {

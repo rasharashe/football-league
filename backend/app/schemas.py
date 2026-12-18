@@ -45,27 +45,88 @@ class SeasonOut(SeasonBase):
 
 class PlayerBase(BaseModel):
     name: str = Field(..., min_length=1, max_length=120)
+    house_name: str = Field("", max_length=150)
     jersey_number: Optional[int] = Field(None, ge=1, le=99)
     position: PlayerPosition = "MID"
 
 
-class PlayerCreate(PlayerBase):
-    pass
+class PlayerCreate(BaseModel):
+    # Either link an existing global player_id OR provide name (+ optional house_name, phone)
+    player_id: Optional[int] = None
+    name: Optional[str] = Field(None, min_length=1, max_length=120)
+    house_name: str = Field("", max_length=150)
+    phone: Optional[str] = Field(None, max_length=40)
+    jersey_number: Optional[int] = Field(None, ge=1, le=99)
+    position: PlayerPosition = "MID"
 
 
 class PlayerUpdate(BaseModel):
     name: Optional[str] = None
+    house_name: Optional[str] = None
+    phone: Optional[str] = None
     jersey_number: Optional[int] = Field(None, ge=1, le=99)
     position: Optional[PlayerPosition] = None
+    team_id: Optional[int] = None  # Transfer to another team in the same season
 
 
 class PlayerOut(PlayerBase):
     id: int
     team_id: int
+    season_id: Optional[int] = None
     goals: int = 0
     yellow_cards: int = 0
     red_cards: int = 0
     model_config = ConfigDict(from_attributes=True)
+
+
+class PlayerAdminOut(PlayerOut):
+    phone: Optional[str] = None
+
+
+class GlobalPlayerCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    house_name: str = Field("", max_length=150)
+    phone: Optional[str] = Field(None, max_length=40)
+    default_position: PlayerPosition = "MID"
+
+
+class GlobalPlayerUpdate(BaseModel):
+    name: Optional[str] = Field(None, min_length=1, max_length=120)
+    house_name: Optional[str] = Field(None, max_length=150)
+    phone: Optional[str] = Field(None, max_length=40)
+    default_position: Optional[PlayerPosition] = None
+
+
+class PlayerAssignmentSummary(BaseModel):
+    season_id: int
+    season_name: str
+    team_id: int
+    team_name: str
+    short_name: str
+    jersey_number: Optional[int] = None
+    position: str
+    goals: int = 0
+    yellow_cards: int = 0
+    red_cards: int = 0
+
+
+class GlobalPlayerOut(BaseModel):
+    id: int
+    name: str
+    house_name: str = ""
+    phone: Optional[str] = None
+    default_position: str = "MID"
+    created_at: datetime
+    assignments: List[PlayerAssignmentSummary] = []
+
+
+class BulkImportResult(BaseModel):
+    created_players: int
+    updated_players: int
+    created_teams: int
+    assigned_count: int
+    skipped_rows: int
+    errors: List[str] = []
 
 
 class TeamBase(BaseModel):
@@ -102,8 +163,9 @@ class TeamPublicOut(TeamSummaryOut):
     players: List[PlayerOut] = []
 
 
-class TeamAdminOut(TeamPublicOut):
+class TeamAdminOut(TeamSummaryOut):
     manager_phone: Optional[str] = None
+    players: List[PlayerAdminOut] = []
 
 
 class MatchEventCreate(BaseModel):

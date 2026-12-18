@@ -1,8 +1,18 @@
-from typing import Dict, List
+from typing import Dict, List, Optional, Tuple
 from sqlalchemy.orm import Session, joinedload
 
-from .models import Match, MatchEvent, Player, Team
-from .schemas import MatchEventOut, MatchOut, PlayerOut, TeamAdminOut, TeamPublicOut, TeamSummaryOut
+from .models import Match, MatchEvent, Player, Season, Team, TeamPlayer
+from .schemas import (
+    GlobalPlayerOut,
+    MatchEventOut,
+    MatchOut,
+    PlayerAdminOut,
+    PlayerAssignmentSummary,
+    PlayerOut,
+    TeamAdminOut,
+    TeamPublicOut,
+    TeamSummaryOut,
+)
 
 
 def recalculate_match_score(db: Session, match: Match) -> None:
@@ -24,9 +34,19 @@ def recalculate_match_score(db: Session, match: Match) -> None:
     match.away_score = away_score
 
 
-def serialize_match(match: Match) -> MatchOut:
+def serialize_match(match: Match, db: Optional[Session] = None) -> MatchOut:
+    jersey_map: Dict[Tuple[int, int], Optional[int]] = {}
+    if db is not None:
+        roster_rows = (
+            db.query(TeamPlayer.team_id, TeamPlayer.player_id, TeamPlayer.jersey_number)
+            .filter(TeamPlayer.season_id == match.season_id)
+            .all()
+        )
+        jersey_map = {(t_id, p_id): j for t_id, p_id, j in roster_rows}
+
     event_list: List[MatchEventOut] = []
     for ev in sorted(match.events, key=lambda e: (e.minute or 0, e.id)):
+        jersey = jersey_map.get((ev.team_id, ev.player_id)) if ev.player_id else None
         event_list.append(
             MatchEventOut(
                 id=ev.id,
@@ -35,7 +55,7 @@ def serialize_match(match: Match) -> MatchOut:
                 team_short_name=ev.team.short_name if ev.team else None,
                 player_id=ev.player_id,
                 player_name=ev.player.name if ev.player else None,
-                player_jersey=ev.player.jersey_number if ev.player else None,
+                player_jersey=jersey,
                 event_type=ev.event_type,
                 half=ev.half,
                 minute=ev.minute,
@@ -82,22 +102,36 @@ def _player_stats_map(db: Session, season_id: int) -> Dict[int, Dict[str, int]]:
 
 def serialize_team(db: Session, team: Team, include_private: bool = False):
     stats = _player_stats_map(db, team.season_id)
-    players_out: List[PlayerOut] = []
-    for p in sorted(team.players, key=lambda pl: (pl.jersey_number is None, pl.jersey_number or 999, pl.name)):
-        ps = stats.get(p.id, {"goals": 0, "yellow_cards": 0, "red_cards": 0})
-        players_out.append(
-            PlayerOut(
-                id=p.id,
-                team_id=p.team_id,
-                name=p.name,
-                jersey_number=p.jersey_number,
-                position=p.position,
-                goals=ps["goals"],
-                yellow_cards=ps["yellow_cards"],
-                red_cards=ps["red_cards"],
-            )
-        )
+    entries = sorted(
+        team.roster_entries,
+        key=lambda rp: (
+            rp.jersey_number is None,
+            rp.jersey_number or 999,
+            rp.player.name if rp.player else "",
+        ),
+    )
+
     if include_private:
+        admin_players: List[PlayerAdminOut] = []
+        for rp in entries:
+            if not rp.player:
+                continue
+            ps = stats.get(rp.player.id, {"goals": 0, "yellow_cards": 0, "red_cards": 0})
+            admin_players.append(
+                PlayerAdminOut(
+                    id=rp.player.id,
+                    team_id=team.id,
+                    season_id=team.season_id,
+                    name=rp.player.name,
+                    house_name=rp.player.house_name or "",
+                    phone=rp.player.phone,
+                    jersey_number=rp.jersey_number,
+                    position=rp.position,
+                    goals=ps["goals"],
+                    yellow_cards=ps["yellow_cards"],
+                    red_cards=ps["red_cards"],
+                )
+            )
         return TeamAdminOut(
             id=team.id,
             season_id=team.season_id,
@@ -108,7 +142,27 @@ def serialize_team(db: Session, team: Team, include_private: bool = False):
             logo_url=team.logo_url,
             primary_color=team.primary_color,
             group_name=team.group_name or "Group A",
-            players=players_out,
+            players=admin_players,
+        )
+
+    pub_players: List[PlayerOut] = []
+    for rp in entries:
+        if not rp.player:
+            continue
+        ps = stats.get(rp.player.id, {"goals": 0, "yellow_cards": 0, "red_cards": 0})
+        pub_players.append(
+            PlayerOut(
+                id=rp.player.id,
+                team_id=team.id,
+                season_id=team.season_id,
+                name=rp.player.name,
+                house_name=rp.player.house_name or "",
+                jersey_number=rp.jersey_number,
+                position=rp.position,
+                goals=ps["goals"],
+                yellow_cards=ps["yellow_cards"],
+                red_cards=ps["red_cards"],
+            )
         )
     return TeamPublicOut(
         id=team.id,
@@ -119,7 +173,45 @@ def serialize_team(db: Session, team: Team, include_private: bool = False):
         logo_url=team.logo_url,
         primary_color=team.primary_color,
         group_name=team.group_name or "Group A",
-        players=players_out,
+        players=pub_players,
+    )
+
+
+def serialize_global_player(db: Session, player: Player) -> GlobalPlayerOut:
+    # Build per-season stats and team assignment history
+    assignments: List[PlayerAssignmentSummary] = []
+    sorted_entries = sorted(
+        player.season_assignments,
+        key=lambda rp: rp.season_id,
+        reverse=True,
+    )
+    for rp in sorted_entries:
+        stats = _player_stats_map(db, rp.season_id).get(
+            player.id, {"goals": 0, "yellow_cards": 0, "red_cards": 0}
+        )
+        assignments.append(
+            PlayerAssignmentSummary(
+                season_id=rp.season_id,
+                season_name=rp.season.name if rp.season else f"Season {rp.season_id}",
+                team_id=rp.team_id,
+                team_name=rp.team.name if rp.team else "",
+                short_name=rp.team.short_name if rp.team else "",
+                jersey_number=rp.jersey_number,
+                position=rp.position,
+                goals=stats["goals"],
+                yellow_cards=stats["yellow_cards"],
+                red_cards=stats["red_cards"],
+            )
+        )
+
+    return GlobalPlayerOut(
+        id=player.id,
+        name=player.name,
+        house_name=player.house_name or "",
+        phone=player.phone,
+        default_position=player.default_position or "MID",
+        created_at=player.created_at,
+        assignments=assignments,
     )
 
 

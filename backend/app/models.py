@@ -7,6 +7,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import relationship
 
@@ -21,9 +22,9 @@ class Season(Base):
     __tablename__ = "seasons"
 
     id = Column(Integer, primary_key=True, index=True)
-    name = Column(String(100), nullable=False)  # e.g. "Season 5"
+    name = Column(String(100), nullable=False)
     league_name = Column(String(150), nullable=False, default="Focus Football League")
-    club_name = Column(String(150), nullable=False, default="Focus Club")
+    club_name = Column(String(150), nullable=False, default="Focus Kaithakkund")
     logo_url = Column(String(500), nullable=True)
     is_active = Column(Boolean, default=True, nullable=False)
     created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
@@ -32,6 +33,7 @@ class Season(Base):
     matches = relationship("Match", back_populates="season", cascade="all, delete-orphan")
     sponsors = relationship("Sponsor", back_populates="season", cascade="all, delete-orphan")
     adjustments = relationship("TableAdjustment", back_populates="season", cascade="all, delete-orphan")
+    roster_entries = relationship("TeamPlayer", back_populates="season", cascade="all, delete-orphan")
 
 
 class Team(Base):
@@ -44,26 +46,56 @@ class Team(Base):
     manager_name = Column(String(120), nullable=False, default="")
     manager_phone = Column(String(40), nullable=True)
     logo_url = Column(String(500), nullable=True)
-    primary_color = Column(String(20), nullable=False, default="#10b981")
+    primary_color = Column(String(20), nullable=False, default="#097379")
     group_name = Column(String(40), nullable=False, default="Group A")
     created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
 
     season = relationship("Season", back_populates="teams")
-    players = relationship("Player", back_populates="team", cascade="all, delete-orphan", order_by="Player.jersey_number")
+    roster_entries = relationship(
+        "TeamPlayer",
+        back_populates="team",
+        cascade="all, delete-orphan",
+        order_by="TeamPlayer.jersey_number",
+    )
 
 
 class Player(Base):
+    """Global player profile (independent of any single season or team)."""
     __tablename__ = "players"
 
     id = Column(Integer, primary_key=True, index=True)
-    team_id = Column(Integer, ForeignKey("teams.id", ondelete="CASCADE"), nullable=False, index=True)
-    name = Column(String(120), nullable=False)
-    jersey_number = Column(Integer, nullable=True)
-    position = Column(String(20), nullable=False, default="MID")  # GK, DEF, MID, FWD
+    name = Column(String(120), nullable=False, index=True)
+    house_name = Column(String(150), nullable=False, default="")
+    phone = Column(String(40), nullable=True, index=True)
+    default_position = Column(String(20), nullable=False, default="MID")
     created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
 
-    team = relationship("Team", back_populates="players")
+    season_assignments = relationship(
+        "TeamPlayer",
+        back_populates="player",
+        cascade="all, delete-orphan",
+    )
     events = relationship("MatchEvent", back_populates="player", cascade="all, delete-orphan")
+
+
+class TeamPlayer(Base):
+    """Links a global Player to a specific Team in a specific Season."""
+    __tablename__ = "team_players"
+    __table_args__ = (
+        UniqueConstraint("season_id", "player_id", name="uq_season_player"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    season_id = Column(Integer, ForeignKey("seasons.id", ondelete="CASCADE"), nullable=False, index=True)
+    team_id = Column(Integer, ForeignKey("teams.id", ondelete="CASCADE"), nullable=False, index=True)
+    player_id = Column(Integer, ForeignKey("players.id", ondelete="CASCADE"), nullable=False, index=True)
+    jersey_number = Column(Integer, nullable=True)
+    position = Column(String(20), nullable=False, default="MID")
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    season = relationship("Season", back_populates="roster_entries")
+    team = relationship("Team", back_populates="roster_entries")
+    player = relationship("Player", back_populates="season_assignments")
 
 
 class Match(Base):
@@ -77,7 +109,6 @@ class Match(Base):
     stage = Column(String(30), nullable=False, default="GROUP")  # GROUP | SEMI_FINAL | FINAL
     venue = Column(String(150), nullable=False, default="Focus Club Ground")
     kickoff_at = Column(DateTime(timezone=True), nullable=False, default=utc_now)
-    # SCHEDULED | FIRST_HALF | HALF_TIME | SECOND_HALF | FULL_TIME
     status = Column(String(20), nullable=False, default="SCHEDULED", index=True)
     home_score = Column(Integer, nullable=False, default=0)
     away_score = Column(Integer, nullable=False, default=0)
@@ -103,9 +134,7 @@ class MatchEvent(Base):
     match_id = Column(Integer, ForeignKey("matches.id", ondelete="CASCADE"), nullable=False, index=True)
     team_id = Column(Integer, ForeignKey("teams.id", ondelete="CASCADE"), nullable=False)
     player_id = Column(Integer, ForeignKey("players.id", ondelete="CASCADE"), nullable=True)
-    # GOAL | OWN_GOAL | YELLOW_CARD | RED_CARD
     event_type = Column(String(20), nullable=False)
-    # FIRST_HALF | SECOND_HALF
     half = Column(String(20), nullable=False, default="FIRST_HALF")
     minute = Column(Integer, nullable=True)
     created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)

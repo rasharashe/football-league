@@ -95,7 +95,12 @@ export function TeamsPage() {
                     <td className="py-2.5 pl-4 pr-2 font-bold text-slate-400 score-num">
                       {p.jersey_number ?? '-'}
                     </td>
-                    <td className="py-2.5 px-2 font-semibold text-white">{p.name}</td>
+                    <td className="py-2.5 px-2">
+                      <div className="font-semibold text-white">{p.name}</div>
+                      {p.house_name && (
+                        <div className="text-[11px] text-slate-400">{p.house_name}</div>
+                      )}
+                    </td>
                     <td className="py-2.5 px-2 text-center">
                       <span className="rounded-md bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-slate-300">
                         {p.position}

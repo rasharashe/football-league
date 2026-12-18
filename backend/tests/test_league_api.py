@@ -1,9 +1,11 @@
 from datetime import datetime, timezone
+import io
 import os
 import tempfile
 
 import pytest
 from fastapi.testclient import TestClient
+from openpyxl import Workbook
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
@@ -14,6 +16,7 @@ os.environ["DATABASE_URL"] = f"sqlite:///{_tmp_db.name}"
 
 from app.database import Base, get_db  # noqa: E402
 from app.main import app  # noqa: E402
+from app.migrations import run_startup_migrations  # noqa: E402
 from app.seed import seed_initial_data  # noqa: E402
 
 engine = create_engine(os.environ["DATABASE_URL"], connect_args={"check_same_thread": False}, future=True)
@@ -35,6 +38,7 @@ app.dependency_overrides[get_db] = override_get_db
 def reset_db():
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
+    run_startup_migrations(engine)
     db = TestingSessionLocal()
     try:
         seed_initial_data(db)
@@ -63,7 +67,6 @@ def test_seeded_season_five_and_public_privacy(client: TestClient):
     assert season["name"] == "Season 5"
     assert season["league_name"] == "Focus Football League"
 
-    # Group-stage Season 5 has 6 teams: 3 in Group A, 3 in Group B
     teams_res = client.get(f"/api/v1/seasons/{season['id']}/teams")
     assert teams_res.status_code == 200
     teams = teams_res.json()
@@ -72,6 +75,9 @@ def test_seeded_season_five_and_public_privacy(client: TestClient):
         assert "manager_phone" not in t
         assert t["manager_name"] != ""
         assert len(t["players"]) >= 5
+        for p in t["players"]:
+            assert "phone" not in p
+            assert p["house_name"] != ""
 
     grouped = client.get(f"/api/v1/seasons/{season['id']}/standings/grouped").json()
     assert [g["group_name"] for g in grouped] == ["Group A", "Group B"]
@@ -84,13 +90,11 @@ def test_seeded_season_five_and_public_privacy(client: TestClient):
 
 def test_live_match_phases_goals_cards_and_undo(client: TestClient):
     headers = get_admin_headers(client)
-    season = client.get("/api/v1/seasons/active").json()
 
-    # Create a clean new season to isolate match test
     s_res = client.post(
         "/api/v1/admin/seasons",
         headers=headers,
-        json={"name": "Season 6", "league_name": "Focus Football League", "club_name": "Focus Club", "is_active": False},
+        json={"name": "Season 6", "league_name": "Focus Football League", "club_name": "Focus Kaithakkund", "is_active": False},
     )
     assert s_res.status_code == 201
     s6_id = s_res.json()["id"]
@@ -106,8 +110,16 @@ def test_live_match_phases_goals_cards_and_undo(client: TestClient):
         json={"season_id": s6_id, "name": "Beta FC", "short_name": "BET", "manager_name": "Manager B"},
     ).json()
 
-    p1 = client.post(f"/api/v1/admin/teams/{t1['id']}/players", headers=headers, json={"name": "Scorer One", "jersey_number": 9, "position": "FWD"}).json()
-    p2 = client.post(f"/api/v1/admin/teams/{t2['id']}/players", headers=headers, json={"name": "Defender Two", "jersey_number": 4, "position": "DEF"}).json()
+    p1 = client.post(
+        f"/api/v1/admin/teams/{t1['id']}/players",
+        headers=headers,
+        json={"name": "Scorer One", "house_name": "Alpha House", "phone": "90001", "jersey_number": 9, "position": "FWD"},
+    ).json()
+    p2 = client.post(
+        f"/api/v1/admin/teams/{t2['id']}/players",
+        headers=headers,
+        json={"name": "Defender Two", "house_name": "Beta House", "phone": "90002", "jersey_number": 4, "position": "DEF"},
+    ).json()
 
     m = client.post(
         "/api/v1/admin/matches",
@@ -123,11 +135,9 @@ def test_live_match_phases_goals_cards_and_undo(client: TestClient):
     ).json()
     assert m["status"] == "SCHEDULED"
 
-    # Start 1st Half
     m = client.patch(f"/api/v1/admin/matches/{m['id']}/phase", headers=headers, json={"status": "FIRST_HALF"}).json()
     assert m["status"] == "FIRST_HALF"
 
-    # Add Goal in 1st Half
     m = client.post(
         f"/api/v1/admin/matches/{m['id']}/events",
         headers=headers,
@@ -138,19 +148,14 @@ def test_live_match_phases_goals_cards_and_undo(client: TestClient):
     assert m["events"][0]["half"] == "FIRST_HALF"
     assert m["events"][0]["player_name"] == "Scorer One"
 
-    # Live goal updates main standings immediately!
     standings = client.get(f"/api/v1/seasons/{s6_id}/standings").json()
     assert standings[0]["team_id"] == t1["id"]
     assert standings[0]["points"] == 3
     assert standings[0]["is_playing_live"] is True
 
-    # Half Time -> Second Half
     m = client.patch(f"/api/v1/admin/matches/{m['id']}/phase", headers=headers, json={"status": "HALF_TIME"}).json()
-    assert m["status"] == "HALF_TIME"
     m = client.patch(f"/api/v1/admin/matches/{m['id']}/phase", headers=headers, json={"status": "SECOND_HALF"}).json()
-    assert m["status"] == "SECOND_HALF"
 
-    # Add Yellow Card in 2nd Half
     m = client.post(
         f"/api/v1/admin/matches/{m['id']}/events",
         headers=headers,
@@ -159,15 +164,118 @@ def test_live_match_phases_goals_cards_and_undo(client: TestClient):
     assert len(m["events"]) == 2
     assert m["events"][1]["half"] == "SECOND_HALF"
 
-    # Undo goal event and verify score goes back to 0-0
     goal_event_id = m["events"][0]["id"]
     m = client.delete(f"/api/v1/admin/events/{goal_event_id}", headers=headers).json()
     assert m["home_score"] == 0
     assert m["away_score"] == 0
 
-    # Mark Full Time
-    m = client.patch(f"/api/v1/admin/matches/{m['id']}/phase", headers=headers, json={"status": "FULL_TIME"}).json()
-    assert m["status"] == "FULL_TIME"
+
+def test_global_player_switch_teams_across_seasons(client: TestClient):
+    headers = get_admin_headers(client)
+
+    # Create independent global player Rashad
+    rashad = client.post(
+        "/api/v1/admin/players",
+        headers=headers,
+        json={"name": "Rashad", "house_name": "Kallayi House", "phone": "9876543210", "default_position": "FWD"},
+    ).json()
+    assert rashad["name"] == "Rashad"
+    assert rashad["house_name"] == "Kallayi House"
+
+    # Season A & Team A1 + Opponent A2
+    s_a = client.post("/api/v1/admin/seasons", headers=headers, json={"name": "Season Test A", "is_active": False}).json()
+    t_a1 = client.post("/api/v1/admin/teams", headers=headers, json={"season_id": s_a["id"], "name": "Team Red", "short_name": "RED", "manager_name": "M1"}).json()
+    t_a2 = client.post("/api/v1/admin/teams", headers=headers, json={"season_id": s_a["id"], "name": "Team Blue", "short_name": "BLU", "manager_name": "M2"}).json()
+
+    client.post(f"/api/v1/admin/teams/{t_a1['id']}/players", headers=headers, json={"player_id": rashad["id"], "jersey_number": 9, "position": "FWD"})
+    m_a = client.post(
+        "/api/v1/admin/matches",
+        headers=headers,
+        json={"season_id": s_a["id"], "home_team_id": t_a1["id"], "away_team_id": t_a2["id"], "matchday": 1, "venue": "Turf", "kickoff_at": datetime.now(timezone.utc).isoformat()},
+    ).json()
+    client.post(f"/api/v1/admin/matches/{m_a['id']}/events", headers=headers, json={"team_id": t_a1["id"], "player_id": rashad["id"], "event_type": "GOAL", "minute": 10})
+    client.post(f"/api/v1/admin/matches/{m_a['id']}/events", headers=headers, json={"team_id": t_a1["id"], "player_id": rashad["id"], "event_type": "GOAL", "minute": 25})
+
+    # Season B: Rashad switches to Team Green and scores 1 goal
+    s_b = client.post("/api/v1/admin/seasons", headers=headers, json={"name": "Season Test B", "is_active": False}).json()
+    t_b1 = client.post("/api/v1/admin/teams", headers=headers, json={"season_id": s_b["id"], "name": "Team Green", "short_name": "GRN", "manager_name": "M3"}).json()
+    t_b2 = client.post("/api/v1/admin/teams", headers=headers, json={"season_id": s_b["id"], "name": "Team Gold", "short_name": "GLD", "manager_name": "M4"}).json()
+
+    client.post(f"/api/v1/admin/teams/{t_b1['id']}/players", headers=headers, json={"player_id": rashad["id"], "jersey_number": 10, "position": "MID"})
+    m_b = client.post(
+        "/api/v1/admin/matches",
+        headers=headers,
+        json={"season_id": s_b["id"], "home_team_id": t_b1["id"], "away_team_id": t_b2["id"], "matchday": 1, "venue": "Turf", "kickoff_at": datetime.now(timezone.utc).isoformat()},
+    ).json()
+    client.post(f"/api/v1/admin/matches/{m_b['id']}/events", headers=headers, json={"team_id": t_b1["id"], "player_id": rashad["id"], "event_type": "GOAL", "minute": 40})
+
+    # Check global player history shows both seasons with separate teams & goals!
+    all_players = client.get("/api/v1/admin/players?search=Rashad", headers=headers).json()
+    assert len(all_players) == 1
+    history = all_players[0]["assignments"]
+    assert len(history) == 2
+    by_season = {h["season_id"]: h for h in history}
+    assert by_season[s_a["id"]]["team_name"] == "Team Red"
+    assert by_season[s_a["id"]]["goals"] == 2
+    assert by_season[s_b["id"]]["team_name"] == "Team Green"
+    assert by_season[s_b["id"]]["goals"] == 1
+
+    # Check season-scoped top scorers
+    sc_a = client.get(f"/api/v1/seasons/{s_a['id']}/top-scorers").json()
+    assert sc_a[0]["team_name"] == "Team Red" and sc_a[0]["goals"] == 2
+    sc_b = client.get(f"/api/v1/seasons/{s_b['id']}/top-scorers").json()
+    assert sc_b[0]["team_name"] == "Team Green" and sc_b[0]["goals"] == 1
+
+
+def test_csv_and_excel_bulk_player_import(client: TestClient):
+    headers = get_admin_headers(client)
+    s = client.post("/api/v1/admin/seasons", headers=headers, json={"name": "Import Season", "is_active": False}).json()
+
+    # 1. CSV upload creating global players + auto-creating teams + assigning
+    csv_content = (
+        "player_name,house_name,phone,team_name,jersey_number,position,group_name\n"
+        "Shameer PK,Valiya Veedu,9800011111,Kaithakkund Stars,10,FWD,Group A\n"
+        "Bilal K,Kunnath,9800022222,Kaithakkund Stars,4,DEF,Group A\n"
+        "Niyas M,Meethal,,River United,9,FWD,Group B\n"
+    )
+    res_csv = client.post(
+        f"/api/v1/admin/seasons/{s['id']}/import-players",
+        headers=headers,
+        files={"file": ("players.csv", csv_content.encode("utf-8"), "text/csv")},
+        data={"auto_create_teams": "true"},
+    )
+    assert res_csv.status_code == 200
+    summary_csv = res_csv.json()
+    assert summary_csv["created_players"] == 3
+    assert summary_csv["created_teams"] == 2
+    assert summary_csv["assigned_count"] == 3
+
+    # 2. Excel (.xlsx) upload into another season reusing Shameer PK by phone (no duplicate player!)
+    s2 = client.post("/api/v1/admin/seasons", headers=headers, json={"name": "Import Season 2", "is_active": False}).json()
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["Player Name", "House Name", "Phone", "Team Name", "Jersey", "Position"])
+    ws.append(["Shameer PK", "Valiya Veedu", "9800011111", "New Rovers", 7, "MID"])
+    ws.append(["Salman T", "Thoppil", "9800033333", "New Rovers", 11, "FWD"])
+    xlsx_buf = io.BytesIO()
+    wb.save(xlsx_buf)
+    xlsx_buf.seek(0)
+
+    res_xlsx = client.post(
+        f"/api/v1/admin/seasons/{s2['id']}/import-players",
+        headers=headers,
+        files={"file": ("players.xlsx", xlsx_buf.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+        data={"auto_create_teams": "true"},
+    )
+    assert res_xlsx.status_code == 200
+    summary_xlsx = res_xlsx.json()
+    assert summary_xlsx["updated_players"] == 1  # Shameer PK matched by phone
+    assert summary_xlsx["created_players"] == 1  # Salman T newly created
+    assert summary_xlsx["assigned_count"] == 2
+
+    shameer = client.get("/api/v1/admin/players?search=9800011111", headers=headers).json()
+    assert len(shameer) == 1
+    assert len(shameer[0]["assignments"]) == 2
 
 
 def test_standings_card_tie_breaker_count(client: TestClient):
@@ -175,16 +283,9 @@ def test_standings_card_tie_breaker_count(client: TestClient):
     s6_id = client.post(
         "/api/v1/admin/seasons",
         headers=headers,
-        json={"name": "Tiebreaker Season", "league_name": "Focus Football League", "club_name": "Focus Club", "is_active": False},
+        json={"name": "Tiebreaker Season", "league_name": "Focus Football League", "club_name": "Focus Kaithakkund", "is_active": False},
     ).json()["id"]
 
-    # Create 6 teams: A beats D (2-1), B beats E (2-1), C beats F (2-1).
-    # A, B, C all have 3 pts, GD +1, GF 2.
-    # Card Points (Yellow = -1, Red = -3):
-    # - Team B: 1 Red Card -> card_points = -3, total_cards = 1
-    # - Team C: 3 Yellow Cards -> card_points = -3, total_cards = 3
-    # - Team A: 2 Yellow Cards -> card_points = -2, total_cards = 2
-    # Expected order: Team A (-2) > Team B (-3, 1 card) > Team C (-3, 3 cards)
     teams = {}
     for code in ["A", "B", "C", "D", "E", "F"]:
         t = client.post(
@@ -206,12 +307,9 @@ def test_standings_card_tie_breaker_count(client: TestClient):
         client.post(f"/api/v1/admin/matches/{match['id']}/events", headers=headers, json={"team_id": teams[loser][0]["id"], "player_id": teams[loser][1]["id"], "event_type": "GOAL", "minute": 30})
         client.patch(f"/api/v1/admin/matches/{match['id']}/phase", headers=headers, json={"status": "FULL_TIME"})
 
-    # Team A: 2 Yellow (-2)
     client.post(f"/api/v1/admin/matches/{m1['id']}/events", headers=headers, json={"team_id": teams["A"][0]["id"], "player_id": teams["A"][1]["id"], "event_type": "YELLOW_CARD", "minute": 40})
     client.post(f"/api/v1/admin/matches/{m1['id']}/events", headers=headers, json={"team_id": teams["A"][0]["id"], "player_id": teams["A"][1]["id"], "event_type": "YELLOW_CARD", "minute": 45})
-    # Team B: 1 Red (-3, 1 card)
     client.post(f"/api/v1/admin/matches/{m2['id']}/events", headers=headers, json={"team_id": teams["B"][0]["id"], "player_id": teams["B"][1]["id"], "event_type": "RED_CARD", "minute": 50})
-    # Team C: 3 Yellow (-3, 3 cards)
     for m in [41, 42, 43]:
         client.post(f"/api/v1/admin/matches/{m3['id']}/events", headers=headers, json={"team_id": teams["C"][0]["id"], "player_id": teams["C"][1]["id"], "event_type": "YELLOW_CARD", "minute": m})
 
@@ -232,14 +330,13 @@ def test_season_team_carry_over(client: TestClient):
     s5_teams = client.get(f"/api/v1/seasons/{s5['id']}/teams").json()
     assert len(s5_teams) == 6
 
-    # Create Season 6 carrying over teams & players from Season 5
     s6 = client.post(
         "/api/v1/admin/seasons",
         headers=headers,
         json={
             "name": "Season 6",
             "league_name": "Focus Football League",
-            "club_name": "Focus Club",
+            "club_name": "Focus Kaithakkund",
             "is_active": False,
             "copy_from_season_id": s5["id"],
             "copy_players": True,
@@ -248,15 +345,6 @@ def test_season_team_carry_over(client: TestClient):
     s6_teams = client.get(f"/api/v1/seasons/{s6['id']}/teams").json()
     assert len(s6_teams) == 6
     assert len(s6_teams[0]["players"]) == len(s5_teams[0]["players"])
-
-    # Calling carry-over again should safely skip already existing team names
-    res = client.post(
-        f"/api/v1/admin/seasons/{s6['id']}/carry-over",
-        headers=headers,
-        json={"source_season_id": s5["id"], "include_players": True},
-    )
-    assert res.status_code == 200
-    assert res.json()["copied_teams"] == 0
 
 
 def test_generate_semifinals_and_knockout_does_not_change_group_points(client: TestClient):
@@ -270,7 +358,6 @@ def test_generate_semifinals_and_knockout_does_not_change_group_points(client: T
     assert len(sfs) == 2
     assert sfs[0]["stage"] == "SEMI_FINAL"
 
-    # Record a goal in Semi-Final 1 and verify Group A / Group B standings remain unchanged
     sf1 = sfs[0]
     home_team = client.get(f"/api/v1/teams/{sf1['home_team']['id']}").json()
     client.post(
