@@ -14,6 +14,7 @@ from ..auth import get_current_admin
 from ..config import UPLOAD_DIR
 from ..database import get_db
 from ..helpers import (
+    format_title_case,
     get_match_with_relations,
     recalculate_match_score,
     serialize_global_player,
@@ -87,7 +88,23 @@ def _normalize_phone(phone: Optional[str]) -> Optional[str]:
     if not phone:
         return None
     cleaned = str(phone).strip()
-    return cleaned or None
+    if not cleaned:
+        return None
+    lowered = cleaned.lower()
+    if lowered in {"-", "--", "---", "na", "n/a", "nil", "none", "null", "0"}:
+        return None
+    digits = "".join(ch for ch in cleaned if ch.isdigit())
+    if digits and set(digits) == {"0"}:
+        return None
+    return cleaned
+
+
+def _names_compatible(name_a: str, name_b: str) -> bool:
+    a = " ".join(name_a.lower().split())
+    b = " ".join(name_b.lower().split())
+    if not a or not b:
+        return False
+    return a == b or a in b or b in a
 
 
 def _normalize_position(raw: Optional[str]) -> str:
@@ -154,10 +171,11 @@ def _find_or_create_global_player(
     house_name: str = "",
     phone: Optional[str] = None,
     default_position: str = "MID",
+    match_name_only: bool = True,
 ) -> tuple[Player, bool]:
-    """Return (player, created). Matches by phone first, then name+house_name."""
-    clean_name = name.strip()[:120]
-    clean_house = house_name.strip()[:150]
+    """Return (player, created). Matches by phone+name, or name+house_name."""
+    clean_name = format_title_case(name)[:120]
+    clean_house = format_title_case(house_name)[:150]
     clean_phone = _normalize_phone(phone)
     if clean_phone:
         clean_phone = clean_phone[:40]
@@ -165,7 +183,11 @@ def _find_or_create_global_player(
 
     existing: Optional[Player] = None
     if clean_phone:
-        existing = db.query(Player).filter(Player.phone == clean_phone).first()
+        phone_matches = db.query(Player).filter(Player.phone == clean_phone).all()
+        for pm in phone_matches:
+            if _names_compatible(pm.name, clean_name):
+                existing = pm
+                break
     if not existing and clean_house:
         existing = (
             db.query(Player)
@@ -175,7 +197,7 @@ def _find_or_create_global_player(
             )
             .first()
         )
-    if not existing and not clean_phone and not clean_house:
+    if not existing and match_name_only and not clean_phone and not clean_house:
         existing = (
             db.query(Player)
             .filter(func.lower(Player.name) == clean_name.lower(), Player.house_name == "")
@@ -406,9 +428,9 @@ async def create_team(payload: TeamCreate, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Season not found")
     team = Team(
         season_id=payload.season_id,
-        name=payload.name.strip(),
+        name=format_title_case(payload.name),
         short_name=payload.short_name.strip().upper(),
-        manager_name=payload.manager_name.strip(),
+        manager_name=format_title_case(payload.manager_name),
         manager_phone=payload.manager_phone.strip() if payload.manager_phone else None,
         logo_url=payload.logo_url,
         primary_color=payload.primary_color,
@@ -437,6 +459,10 @@ async def update_team(team_id: int, payload: TeamUpdate, db: Session = Depends(g
     if not team:
         raise HTTPException(status_code=404, detail="Team not found")
     data = payload.model_dump(exclude_unset=True)
+    if "name" in data and data["name"]:
+        data["name"] = format_title_case(data["name"])
+    if "manager_name" in data and data["manager_name"] is not None:
+        data["manager_name"] = format_title_case(data["manager_name"])
     if "short_name" in data and data["short_name"]:
         data["short_name"] = data["short_name"].strip().upper()
     for k, v in data.items():
@@ -453,6 +479,15 @@ async def delete_team(team_id: int, db: Session = Depends(get_db)):
     if not team:
         raise HTTPException(status_code=404, detail="Team not found")
     season_id = team.season_id
+    team_matches = (
+        db.query(Match)
+        .filter((Match.home_team_id == team_id) | (Match.away_team_id == team_id))
+        .all()
+    )
+    for m in team_matches:
+        db.delete(m)
+    db.query(TableAdjustment).filter(TableAdjustment.team_id == team_id).delete(synchronize_session=False)
+    db.flush()
     db.delete(team)
     db.commit()
     await _broadcast_update("teams_updated", season_id=season_id)
@@ -483,8 +518,8 @@ def list_global_players(
 @router.post("/players", response_model=GlobalPlayerOut, status_code=status.HTTP_201_CREATED)
 async def create_global_player(payload: GlobalPlayerCreate, db: Session = Depends(get_db)):
     player = Player(
-        name=payload.name.strip(),
-        house_name=payload.house_name.strip(),
+        name=format_title_case(payload.name),
+        house_name=format_title_case(payload.house_name),
         phone=_normalize_phone(payload.phone),
         default_position=payload.default_position,
     )
@@ -511,9 +546,9 @@ async def update_global_player(
         raise HTTPException(status_code=404, detail="Player not found")
     data = payload.model_dump(exclude_unset=True)
     if "name" in data and data["name"] is not None:
-        player.name = data["name"].strip()
+        player.name = format_title_case(data["name"])
     if "house_name" in data and data["house_name"] is not None:
-        player.house_name = data["house_name"].strip()
+        player.house_name = format_title_case(data["house_name"])
     if "phone" in data:
         player.phone = _normalize_phone(data["phone"])
     if "default_position" in data and data["default_position"] is not None:
@@ -597,19 +632,27 @@ async def import_players_spreadsheet(
     else:
         raise HTTPException(status_code=400, detail="Please upload a .csv or .xlsx file")
 
+    def _norm_header(h: str) -> str:
+        return (
+            h.replace("_", "")
+            .replace(" ", "")
+            .replace(".", "")
+            .replace("-", "")
+            .replace("#", "")
+        )
+
     def pick(row: Dict[str, str], keys: List[str]) -> str:
         for k in keys:
             if k in row and row[k]:
                 return row[k]
-            # Also match with spaces/underscores normalized
-            norm_k = k.replace("_", "").replace(" ", "")
+            norm_k = _norm_header(k)
             for rk, rv in row.items():
-                if rk.replace("_", "").replace(" ", "") == norm_k and rv:
+                if _norm_header(rk) == norm_k and rv:
                     return rv
         return ""
 
     existing_teams = {
-        t.name.strip().lower(): t
+        " ".join(t.name.split()).lower(): t
         for t in db.query(Team).filter(Team.season_id == season_id).all()
     }
 
@@ -631,7 +674,25 @@ async def import_players_spreadsheet(
         team_name = pick(row, ["team_name", "team", "club"])[:120]
         group_name = (pick(row, ["group_name", "group"]) or "Group A")[:40]
         position = _normalize_position(pick(row, ["position", "pos"]))
-        jersey_raw = pick(row, ["jersey_number", "jersey", "number", "no", "#"])
+        jersey_raw = pick(
+            row,
+            [
+                "jersey_number",
+                "jersey_no",
+                "jersey",
+                "j_no",
+                "jno",
+                "kit_number",
+                "kit_no",
+                "shirt_number",
+                "shirt_no",
+                "squad_number",
+                "squad_no",
+                "number",
+                "no",
+                "#",
+            ],
+        )
         jersey_number: Optional[int] = None
         if jersey_raw:
             try:
@@ -652,6 +713,7 @@ async def import_players_spreadsheet(
             house_name=house_name,
             phone=phone,
             default_position=position,
+            match_name_only=False,
         )
         if was_created:
             created_players += 1
@@ -659,7 +721,7 @@ async def import_players_spreadsheet(
             updated_players += 1
 
         if team_name:
-            t_key = team_name.strip().lower()
+            t_key = " ".join(team_name.split()).lower()
             team = existing_teams.get(t_key)
             if not team:
                 if auto_create_teams:
@@ -668,7 +730,7 @@ async def import_players_spreadsheet(
                         short_base = f"{short_base}F"
                     team = Team(
                         season_id=season_id,
-                        name=team_name.strip(),
+                        name=format_title_case(team_name),
                         short_name=short_base,
                         manager_name="",
                         group_name=group_name,
@@ -770,9 +832,9 @@ async def update_team_player(
 
     data = payload.model_dump(exclude_unset=True)
     if "name" in data and data["name"]:
-        entry.player.name = data["name"].strip()
+        entry.player.name = format_title_case(data["name"])
     if "house_name" in data and data["house_name"] is not None:
-        entry.player.house_name = data["house_name"].strip()
+        entry.player.house_name = format_title_case(data["house_name"])
     if "phone" in data:
         entry.player.phone = _normalize_phone(data["phone"])
     if "jersey_number" in data:

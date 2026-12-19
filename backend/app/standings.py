@@ -1,6 +1,7 @@
 from typing import Dict, List, Optional
 from sqlalchemy.orm import Session, joinedload
 
+from .helpers import format_title_case
 from .models import Match, TableAdjustment, Team
 from .schemas import GroupStandingsOut, StandingsRow
 
@@ -23,7 +24,7 @@ def compute_standings(
     stats: Dict[int, dict] = {
         t.id: {
             "team_id": t.id,
-            "team_name": t.name,
+            "team_name": format_title_case(t.name),
             "short_name": t.short_name,
             "group_name": t.group_name or "Group A",
             "logo_url": t.logo_url,

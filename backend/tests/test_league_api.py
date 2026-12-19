@@ -503,3 +503,56 @@ def test_auto_group_schedule_alternating_max_gap_and_edit_match(client: TestClie
     assert edited.status_code == 200
     assert edited.json()["venue"] == "Main Stadium"
     assert edited.json()["time_tba"] is False
+
+
+def test_delete_team_cascades_matches_and_csv_team_isolation_title_case_jersey(client: TestClient):
+    headers = get_admin_headers(client)
+    s = client.post("/api/v1/admin/seasons", headers=headers, json={"name": "Clean Season", "is_active": False}).json()
+
+    # 1. CSV import with shared phone, placeholder '-', common names without house/phone, and 'Jersey No.' header
+    csv_content = (
+        "Player Name,House Name,Phone,Team Name,Jersey No.,Position\n"
+        "muhammed rashad,kallayi house,9876500001,focus strikers fc,10,Forward\n"
+        "shahin k,kallayi house,9876500001,malabar united,7,Midfielder\n"
+        "salman,,-,focus strikers fc,9,FWD\n"
+        "salman,,0,malabar united,11,FWD\n"
+    )
+    imp = client.post(
+        f"/api/v1/admin/seasons/{s['id']}/import-players",
+        headers=headers,
+        files={"file": ("roster.csv", csv_content.encode("utf-8"), "text/csv")},
+        data={"auto_create_teams": "true"},
+    )
+    assert imp.status_code == 200
+    assert imp.json()["created_players"] == 4
+
+    teams = client.get(f"/api/v1/seasons/{s['id']}/teams").json()
+    by_name = {t["name"]: t for t in teams}
+    assert "Focus Strikers Fc" in by_name
+    assert "Malabar United" in by_name
+    assert len(by_name["Focus Strikers Fc"]["players"]) == 2
+    assert len(by_name["Malabar United"]["players"]) == 2
+
+    rashad = next(p for p in by_name["Focus Strikers Fc"]["players"] if p["name"] == "Muhammed Rashad")
+    assert rashad["house_name"] == "Kallayi House"
+    assert rashad["jersey_number"] == 10
+
+    shahin = next(p for p in by_name["Malabar United"]["players"] if p["name"] == "Shahin K")
+    assert shahin["jersey_number"] == 7
+
+    # 2. Schedule a match between them, then delete one team -> list_season_matches must NOT crash!
+    t1_id = by_name["Focus Strikers Fc"]["id"]
+    t2_id = by_name["Malabar United"]["id"]
+    m = client.post(
+        "/api/v1/admin/matches",
+        headers=headers,
+        json={"season_id": s["id"], "home_team_id": t1_id, "away_team_id": t2_id, "matchday": 1, "venue": "Turf"},
+    )
+    assert m.status_code == 201
+
+    del_res = client.delete(f"/api/v1/admin/teams/{t1_id}", headers=headers)
+    assert del_res.status_code == 204
+
+    matches_after = client.get(f"/api/v1/seasons/{s['id']}/matches")
+    assert matches_after.status_code == 200
+    assert matches_after.json() == []

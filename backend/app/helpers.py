@@ -15,6 +15,22 @@ from .schemas import (
 )
 
 
+def format_title_case(value: Optional[str]) -> str:
+    if not value:
+        return ""
+    words = str(value).strip().split()
+    if not words:
+        return ""
+    all_upper = len(words) > 1 and all(w.isupper() for w in words)
+    out: List[str] = []
+    for w in words:
+        if not all_upper and len(w) <= 3 and w.isupper():
+            out.append(w)
+        else:
+            out.append(w[:1].upper() + w[1:].lower())
+    return " ".join(out)
+
+
 def recalculate_match_score(db: Session, match: Match) -> None:
     events = db.query(MatchEvent).filter(MatchEvent.match_id == match.id).all()
     home_score = 0
@@ -54,7 +70,7 @@ def serialize_match(match: Match, db: Optional[Session] = None) -> MatchOut:
                 team_id=ev.team_id,
                 team_short_name=ev.team.short_name if ev.team else None,
                 player_id=ev.player_id,
-                player_name=ev.player.name if ev.player else None,
+                player_name=format_title_case(ev.player.name) if ev.player else None,
                 player_jersey=jersey,
                 event_type=ev.event_type,
                 half=ev.half,
@@ -65,8 +81,30 @@ def serialize_match(match: Match, db: Optional[Session] = None) -> MatchOut:
     return MatchOut(
         id=match.id,
         season_id=match.season_id,
-        home_team=TeamSummaryOut.model_validate(match.home_team),
-        away_team=TeamSummaryOut.model_validate(match.away_team),
+        home_team=TeamSummaryOut.model_validate(
+            {
+                "id": match.home_team.id,
+                "season_id": match.home_team.season_id,
+                "name": format_title_case(match.home_team.name),
+                "short_name": match.home_team.short_name,
+                "manager_name": format_title_case(match.home_team.manager_name),
+                "logo_url": match.home_team.logo_url,
+                "primary_color": match.home_team.primary_color,
+                "group_name": match.home_team.group_name or "Group A",
+            }
+        ),
+        away_team=TeamSummaryOut.model_validate(
+            {
+                "id": match.away_team.id,
+                "season_id": match.away_team.season_id,
+                "name": format_title_case(match.away_team.name),
+                "short_name": match.away_team.short_name,
+                "manager_name": format_title_case(match.away_team.manager_name),
+                "logo_url": match.away_team.logo_url,
+                "primary_color": match.away_team.primary_color,
+                "group_name": match.away_team.group_name or "Group A",
+            }
+        ),
         matchday=match.matchday,
         stage=match.stage or "GROUP",
         venue=match.venue,
@@ -123,8 +161,8 @@ def serialize_team(db: Session, team: Team, include_private: bool = False):
                     id=rp.player.id,
                     team_id=team.id,
                     season_id=team.season_id,
-                    name=rp.player.name,
-                    house_name=rp.player.house_name or "",
+                    name=format_title_case(rp.player.name),
+                    house_name=format_title_case(rp.player.house_name or ""),
                     phone=rp.player.phone,
                     jersey_number=rp.jersey_number,
                     position=rp.position,
@@ -136,9 +174,9 @@ def serialize_team(db: Session, team: Team, include_private: bool = False):
         return TeamAdminOut(
             id=team.id,
             season_id=team.season_id,
-            name=team.name,
+            name=format_title_case(team.name),
             short_name=team.short_name,
-            manager_name=team.manager_name,
+            manager_name=format_title_case(team.manager_name),
             manager_phone=team.manager_phone,
             logo_url=team.logo_url,
             primary_color=team.primary_color,
@@ -156,8 +194,8 @@ def serialize_team(db: Session, team: Team, include_private: bool = False):
                 id=rp.player.id,
                 team_id=team.id,
                 season_id=team.season_id,
-                name=rp.player.name,
-                house_name=rp.player.house_name or "",
+                name=format_title_case(rp.player.name),
+                house_name=format_title_case(rp.player.house_name or ""),
                 jersey_number=rp.jersey_number,
                 position=rp.position,
                 goals=ps["goals"],
@@ -168,9 +206,9 @@ def serialize_team(db: Session, team: Team, include_private: bool = False):
     return TeamPublicOut(
         id=team.id,
         season_id=team.season_id,
-        name=team.name,
+        name=format_title_case(team.name),
         short_name=team.short_name,
-        manager_name=team.manager_name,
+        manager_name=format_title_case(team.manager_name),
         logo_url=team.logo_url,
         primary_color=team.primary_color,
         group_name=team.group_name or "Group A",
@@ -195,7 +233,7 @@ def serialize_global_player(db: Session, player: Player) -> GlobalPlayerOut:
                 season_id=rp.season_id,
                 season_name=rp.season.name if rp.season else f"Season {rp.season_id}",
                 team_id=rp.team_id,
-                team_name=rp.team.name if rp.team else "",
+                team_name=format_title_case(rp.team.name) if rp.team else "",
                 short_name=rp.team.short_name if rp.team else "",
                 jersey_number=rp.jersey_number,
                 position=rp.position,
@@ -207,8 +245,8 @@ def serialize_global_player(db: Session, player: Player) -> GlobalPlayerOut:
 
     return GlobalPlayerOut(
         id=player.id,
-        name=player.name,
-        house_name=player.house_name or "",
+        name=format_title_case(player.name),
+        house_name=format_title_case(player.house_name or ""),
         phone=player.phone,
         default_position=player.default_position or "MID",
         created_at=player.created_at,

@@ -6,7 +6,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session, joinedload
 
 from ..database import get_db
-from ..helpers import get_match_with_relations, serialize_match, serialize_team
+from ..helpers import format_title_case, get_match_with_relations, serialize_match, serialize_team
 from ..models import Match, MatchEvent, Season, Sponsor, Team, TeamPlayer
 from ..schemas import (
     GroupStandingsOut,
@@ -74,13 +74,13 @@ def list_season_matches(
                 filtered.append(m)
         matches = filtered
 
-    return [serialize_match(m, db) for m in matches]
+    return [serialize_match(m, db) for m in matches if m.home_team and m.away_team]
 
 
 @router.get("/matches/{match_id}", response_model=MatchOut)
 def get_match(match_id: int, db: Session = Depends(get_db)):
     match = get_match_with_relations(db, match_id)
-    if not match:
+    if not match or not match.home_team or not match.away_team:
         raise HTTPException(status_code=404, detail="Match not found")
     return serialize_match(match, db)
 
@@ -163,11 +163,11 @@ def get_top_scorers(season_id: int, db: Session = Depends(get_db)):
         rows.append(
             TopScorerRow(
                 player_id=rp.player.id,
-                player_name=rp.player.name,
+                player_name=format_title_case(rp.player.name),
                 jersey_number=rp.jersey_number,
                 position=rp.position,
                 team_id=rp.team.id,
-                team_name=rp.team.name,
+                team_name=format_title_case(rp.team.name),
                 short_name=rp.team.short_name,
                 primary_color=rp.team.primary_color,
                 goals=st["goals"],
@@ -186,11 +186,11 @@ def get_top_scorers(season_id: int, db: Session = Depends(get_db)):
             rows.append(
                 TopScorerRow(
                     player_id=ev.player.id,
-                    player_name=ev.player.name,
+                    player_name=format_title_case(ev.player.name),
                     jersey_number=None,
                     position=ev.player.default_position or "MID",
                     team_id=ev.team.id,
-                    team_name=ev.team.name,
+                    team_name=format_title_case(ev.team.name),
                     short_name=ev.team.short_name,
                     primary_color=ev.team.primary_color,
                     goals=st["goals"],
