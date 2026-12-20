@@ -123,9 +123,13 @@ def run_startup_migrations(engine: Engine) -> None:
                             content_type VARCHAR(100) NOT NULL,
                             data BYTEA NOT NULL,
                             created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL
-                        );
-                        CREATE INDEX IF NOT EXISTS ix_uploaded_files_filename ON uploaded_files (filename);
+                        )
                         """
+                    )
+                )
+                conn.execute(
+                    text(
+                        "CREATE INDEX IF NOT EXISTS ix_uploaded_files_filename ON uploaded_files (filename)"
                     )
                 )
             else:
@@ -138,9 +142,13 @@ def run_startup_migrations(engine: Engine) -> None:
                             content_type VARCHAR(100) NOT NULL,
                             data BLOB NOT NULL,
                             created_at DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL
-                        );
-                        CREATE INDEX IF NOT EXISTS ix_uploaded_files_filename ON uploaded_files (filename);
+                        )
                         """
+                    )
+                )
+                conn.execute(
+                    text(
+                        "CREATE INDEX IF NOT EXISTS ix_uploaded_files_filename ON uploaded_files (filename)"
                     )
                 )
 

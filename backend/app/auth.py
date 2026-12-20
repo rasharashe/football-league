@@ -43,6 +43,19 @@ def create_access_token(username: str, role: str) -> str:
     return jwt.encode(payload, SECRET_KEY, algorithm=JWT_ALGORITHM)
 
 
+def verify_admin_token(token: Optional[str], db: Session) -> Optional[AdminUser]:
+    if not token:
+        return None
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[JWT_ALGORITHM])
+        username = payload.get("sub")
+        if not username:
+            return None
+    except jwt.PyJWTError:
+        return None
+    return db.query(AdminUser).filter(AdminUser.username == username).first()
+
+
 def get_current_admin(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
     db: Session = Depends(get_db),

@@ -76,12 +76,36 @@ export const api = {
   },
 };
 
-export function createLiveSocket(onMessage, onStatusChange) {
+export function getClientId() {
+  const key = 'ffl_client_id';
+  try {
+    let id = localStorage.getItem(key);
+    if (!id) {
+      id =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+      localStorage.setItem(key, id);
+    }
+    return id;
+  } catch {
+    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  }
+}
+
+export function createLiveSocket(onMessage, onStatusChange, options = {}) {
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   const baseHost = API_BASE
     ? API_BASE.replace(/^http/, 'ws')
     : `${proto}//${window.location.host}`;
-  const wsUrl = `${baseHost}/ws/live`;
+  const params = new URLSearchParams({ client_id: getClientId() });
+  if (options.includeAuth) {
+    const token = getToken();
+    if (token) {
+      params.set('token', token);
+    }
+  }
+  const wsUrl = `${baseHost}/ws/live?${params.toString()}`;
 
   let ws = null;
   let closedByClient = false;

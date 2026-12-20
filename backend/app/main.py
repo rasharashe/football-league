@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 
+from .auth import verify_admin_token
 from .config import FRONTEND_DIST_DIR, UPLOAD_DIR
 from .database import Base, SessionLocal, engine, get_db
 from .migrations import run_startup_migrations
@@ -65,14 +66,24 @@ app.include_router(admin.router)
 
 @app.websocket("/ws/live")
 async def websocket_live(websocket: WebSocket):
-    await manager.connect(websocket)
+    client_id = websocket.query_params.get("client_id")
+    token = websocket.query_params.get("token")
+    is_admin = False
+    if token:
+        db = SessionLocal()
+        try:
+            is_admin = verify_admin_token(token, db) is not None
+        finally:
+            db.close()
+
+    await manager.connect(websocket, client_id=client_id, is_admin=is_admin)
     try:
         while True:
             await websocket.receive_text()
     except WebSocketDisconnect:
-        manager.disconnect(websocket)
+        await manager.disconnect(websocket)
     except Exception:
-        manager.disconnect(websocket)
+        await manager.disconnect(websocket)
 
 
 # Serve compiled React SPA in production (e.g. single-service Render deployment)

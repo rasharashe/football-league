@@ -1,4 +1,4 @@
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Dict, Iterable, List, Optional, Set, Tuple
 from sqlalchemy.orm import Session, joinedload
 
 from .config import UPLOAD_DIR
@@ -51,10 +51,37 @@ def recalculate_match_score(db: Session, match: Match) -> None:
     match.away_score = away_score
 
 
-def cleanup_unused_uploads(db: Session, keep_filename: Optional[str] = None) -> int:
-    """Deletes uploaded files from DB & disk that are no longer referenced by any team, season, or sponsor."""
-    active_urls: Set[str] = set()
+def extract_upload_filename(url: Optional[str]) -> Optional[str]:
+    if not url:
+        return None
+    cleaned = url.strip()
+    if "/uploads/" not in cleaned:
+        return None
+    filename = cleaned.split("/uploads/")[-1].split("?", 1)[0].split("#", 1)[0].strip()
+    return filename or None
 
+
+def cleanup_unused_uploads(
+    db: Session,
+    keep_filename: Optional[str] = None,
+    candidate_filenames: Optional[Iterable[str]] = None,
+) -> int:
+    """Deletes uploaded files from DB & disk that are no longer referenced by any team, season, or sponsor.
+
+    Always flushes pending ORM changes first (SessionLocal uses autoflush=False) so newly assigned
+    logo_url values are preserved and deleted entities' URLs are released.
+    When candidate_filenames is provided, only those filenames are checked for removal so in-progress
+    uploads from other forms are never deleted prematurely.
+    """
+    db.flush()
+
+    candidates: Optional[Set[str]] = None
+    if candidate_filenames is not None:
+        candidates = {fn for fn in candidate_filenames if fn}
+        if not candidates:
+            return 0
+
+    active_urls: Set[str] = set()
     for (url,) in db.query(Team.logo_url).filter(Team.logo_url.isnot(None)).all():
         if url:
             active_urls.add(url.strip())
@@ -65,14 +92,24 @@ def cleanup_unused_uploads(db: Session, keep_filename: Optional[str] = None) -> 
         if url:
             active_urls.add(url.strip())
 
-    active_filenames = {
-        u.split("/uploads/")[-1] for u in active_urls if "/uploads/" in u
-    }
+    active_filenames: Set[str] = set()
+    for u in active_urls:
+        fn = extract_upload_filename(u)
+        if fn:
+            active_filenames.add(fn)
     if keep_filename:
         active_filenames.add(keep_filename)
 
-    # Find unreferenced files in UploadedFile table
-    unused_files = db.query(UploadedFile).filter(~UploadedFile.filename.in_(active_filenames)).all()
+    query = db.query(UploadedFile)
+    if candidates is not None:
+        removable = candidates - active_filenames
+        if not removable:
+            return 0
+        query = query.filter(UploadedFile.filename.in_(removable))
+    elif active_filenames:
+        query = query.filter(~UploadedFile.filename.in_(active_filenames))
+
+    unused_files = query.all()
     deleted_count = 0
     for f in unused_files:
         db.delete(f)

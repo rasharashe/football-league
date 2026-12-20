@@ -37,6 +37,8 @@ export function AdminDashboardPage() {
     refreshSeasons,
     triggerRefresh,
     liveTick,
+    liveUsers,
+    setLiveUsers,
   } = useLeague();
 
   const [tab, setTab] = useState('matches'); // matches | teams | players | table | sponsors | settings
@@ -137,8 +139,14 @@ export function AdminDashboardPage() {
   const loadAdminData = useCallback(async () => {
     if (!adminUser) return;
     try {
-      const gp = await api.get('/api/v1/admin/players');
+      const [gp, online] = await Promise.all([
+        api.get('/api/v1/admin/players'),
+        api.get('/api/v1/admin/live-users').catch(() => null),
+      ]);
       setGlobalPlayers(gp);
+      if (online) {
+        setLiveUsers(online);
+      }
 
       if (!selectedSeasonId) {
         setMatches([]);
@@ -164,7 +172,7 @@ export function AdminDashboardPage() {
     } catch (e) {
       console.error(e);
     }
-  }, [selectedSeasonId, adminUser, liveTick]);
+  }, [selectedSeasonId, adminUser, liveTick, setLiveUsers]);
 
   useEffect(() => {
     loadAdminData();
@@ -723,16 +731,35 @@ export function AdminDashboardPage() {
             Signed in as <span className="text-emerald-400 font-semibold">{adminUser.username}</span>
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            logout();
-            navigate('/');
-          }}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 px-3.5 py-2 text-xs font-semibold text-slate-200"
-        >
-          <LogOut className="h-3.5 w-3.5" /> Sign Out
-        </button>
+        <div className="flex items-center gap-2.5">
+          {liveUsers && (
+            <div
+              title={`${liveUsers.online_users} unique user(s) online (${liveUsers.active_connections} open tab(s)/connection(s))`}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-bold text-emerald-300"
+            >
+              <span className="relative flex h-2 w-2">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400" />
+              </span>
+              <span>{liveUsers.online_users} Live</span>
+              {liveUsers.active_connections > liveUsers.online_users && (
+                <span className="text-[10px] font-medium text-emerald-200/75">
+                  ({liveUsers.active_connections} tabs)
+                </span>
+              )}
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              logout();
+              navigate('/');
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 px-3.5 py-2 text-xs font-semibold text-slate-200"
+          >
+            <LogOut className="h-3.5 w-3.5" /> Sign Out
+          </button>
+        </div>
       </div>
 
       {statusMsg && (

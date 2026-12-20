@@ -556,3 +556,134 @@ def test_delete_team_cascades_matches_and_csv_team_isolation_title_case_jersey(c
     matches_after = client.get(f"/api/v1/seasons/{s['id']}/matches")
     assert matches_after.status_code == 200
     assert matches_after.json() == []
+
+
+def test_file_upload_stored_in_db_and_cleaned_up(client: TestClient):
+    from app.models import UploadedFile
+
+    headers = get_admin_headers(client)
+    fake_png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15c4"
+
+    # 1. Upload file
+    upload_res = client.post(
+        "/api/v1/admin/uploads",
+        headers=headers,
+        files={"file": ("test_logo.png", fake_png, "image/png")},
+    )
+    assert upload_res.status_code == 200
+    file_url = upload_res.json()["url"]
+    assert file_url.startswith("/uploads/")
+    file_name = file_url.split("/uploads/")[-1]
+
+    # Confirm row exists in uploaded_files table
+    db = TestingSessionLocal()
+    try:
+        row = db.query(UploadedFile).filter(UploadedFile.filename == file_name).first()
+        assert row is not None
+        assert row.data == fake_png
+    finally:
+        db.close()
+
+    # 2. Serve uploaded file via GET /uploads/{filename}
+    serve_res = client.get(file_url)
+    assert serve_res.status_code == 200
+    assert serve_res.content == fake_png
+
+    # 3. Create season and team using this logo
+    s = client.post("/api/v1/admin/seasons", headers=headers, json={"name": "Season Logo Test"}).json()
+    t = client.post(
+        "/api/v1/admin/teams",
+        headers=headers,
+        json={"season_id": s["id"], "name": "Logo FC", "short_name": "LFC", "logo_url": file_url},
+    ).json()
+    assert t["logo_url"] == file_url
+
+    # 4. Upload a second file (replacement) and a third file (in-progress upload in another form)
+    upload_res2 = client.post(
+        "/api/v1/admin/uploads",
+        headers=headers,
+        files={"file": ("test_logo_2.png", fake_png, "image/png")},
+    )
+    assert upload_res2.status_code == 200
+    new_url = upload_res2.json()["url"]
+
+    pending_res = client.post(
+        "/api/v1/admin/uploads",
+        headers=headers,
+        files={"file": ("pending_logo.png", fake_png, "image/png")},
+    )
+    assert pending_res.status_code == 200
+    pending_url = pending_res.json()["url"]
+
+    patch_res = client.patch(
+        f"/api/v1/admin/teams/{t['id']}",
+        headers=headers,
+        json={"logo_url": new_url},
+    )
+    assert patch_res.status_code == 200
+
+    # The old file should now be cleaned up (404), new file MUST remain (200),
+    # and the unrelated in-progress upload must NOT be wiped (200)
+    assert client.get(file_url).status_code == 404
+    assert client.get(new_url).status_code == 200
+    assert client.get(pending_url).status_code == 200
+
+    new_name = new_url.split("/uploads/")[-1]
+    pending_name = pending_url.split("/uploads/")[-1]
+    db = TestingSessionLocal()
+    try:
+        assert db.query(UploadedFile).filter(UploadedFile.filename == file_name).first() is None
+        assert db.query(UploadedFile).filter(UploadedFile.filename == new_name).first() is not None
+    finally:
+        db.close()
+
+    # Clean up test files written to disk cache
+    from app.config import UPLOAD_DIR
+    for fn in (file_name, new_name, pending_name):
+        p = UPLOAD_DIR / fn
+        if p.is_file():
+            p.unlink()
+
+
+def test_live_users_count_is_admin_only(client: TestClient):
+    # Unauthenticated request must be rejected
+    unauth = client.get("/api/v1/admin/live-users")
+    assert unauth.status_code == 401
+
+    headers = get_admin_headers(client)
+    token = headers["Authorization"].split(" ", 1)[1]
+
+    # Admin sees 0 online initially
+    stats0 = client.get("/api/v1/admin/live-users", headers=headers)
+    assert stats0.status_code == 200
+    assert stats0.json() == {"online_users": 0, "active_connections": 0}
+
+    with client.websocket_connect(f"/ws/live?client_id=admin-1&token={token}") as ws_admin:
+        msg = ws_admin.receive_json()
+        assert msg["type"] == "online_users"
+        assert msg["online_users"] == 1
+        assert msg["active_connections"] == 1
+
+        # Public visitor connects (two tabs with same client_id)
+        with client.websocket_connect("/ws/live?client_id=user-1"):
+            msg2 = ws_admin.receive_json()
+            assert msg2 == {"type": "online_users", "online_users": 2, "active_connections": 2}
+
+            with client.websocket_connect("/ws/live?client_id=user-1"):
+                msg3 = ws_admin.receive_json()
+                assert msg3 == {"type": "online_users", "online_users": 2, "active_connections": 3}
+
+                res = client.get("/api/v1/admin/live-users", headers=headers)
+                assert res.status_code == 200
+                assert res.json() == {"online_users": 2, "active_connections": 3}
+
+            msg4 = ws_admin.receive_json()
+            assert msg4 == {"type": "online_users", "online_users": 2, "active_connections": 2}
+
+        msg5 = ws_admin.receive_json()
+        assert msg5 == {"type": "online_users", "online_users": 1, "active_connections": 1}
+
+    # Back to 0 after all disconnect
+    stats_end = client.get("/api/v1/admin/live-users", headers=headers)
+    assert stats_end.status_code == 200
+    assert stats_end.json() == {"online_users": 0, "active_connections": 0}

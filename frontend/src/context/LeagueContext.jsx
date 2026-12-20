@@ -11,6 +11,8 @@ export function LeagueProvider({ children }) {
   const [authChecked, setAuthChecked] = useState(false);
   const [wsConnected, setWsConnected] = useState(false);
   const [liveTick, setLiveTick] = useState(0);
+  const [liveUsers, setLiveUsers] = useState(null);
+  const isAdmin = Boolean(adminUser);
 
   const loadSeasons = useCallback(async () => {
     try {
@@ -68,12 +70,20 @@ export function LeagueProvider({ children }) {
   useEffect(() => {
     const disconnect = createLiveSocket(
       (msg) => {
+        if (msg?.type === 'online_users') {
+          setLiveUsers({
+            online_users: msg.online_users ?? 0,
+            active_connections: msg.active_connections ?? 0,
+          });
+          return;
+        }
         setLiveTick((t) => t + 1);
         if (msg?.type === 'seasons_updated') {
           loadSeasons();
         }
       },
-      setWsConnected
+      setWsConnected,
+      { includeAuth: isAdmin }
     );
     const pollId = setInterval(() => {
       setLiveTick((t) => t + 1);
@@ -82,7 +92,13 @@ export function LeagueProvider({ children }) {
       disconnect();
       clearInterval(pollId);
     };
-  }, [loadSeasons]);
+  }, [loadSeasons, isAdmin]);
+
+  useEffect(() => {
+    if (!isAdmin) {
+      setLiveUsers(null);
+    }
+  }, [isAdmin]);
 
   const login = useCallback(async (username, password) => {
     const res = await api.post('/api/v1/auth/login', { username, password });
@@ -94,6 +110,7 @@ export function LeagueProvider({ children }) {
   const logout = useCallback(() => {
     setToken(null);
     setAdminUser(null);
+    setLiveUsers(null);
   }, []);
 
   const selectedSeason = useMemo(
@@ -113,6 +130,8 @@ export function LeagueProvider({ children }) {
     logout,
     wsConnected,
     liveTick,
+    liveUsers,
+    setLiveUsers,
     triggerRefresh: () => setLiveTick((t) => t + 1),
     refreshSeasons: loadSeasons,
   };

@@ -1,5 +1,6 @@
 import csv
 import io
+import mimetypes
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -15,6 +16,7 @@ from ..config import UPLOAD_DIR
 from ..database import get_db
 from ..helpers import (
     cleanup_unused_uploads,
+    extract_upload_filename,
     format_title_case,
     get_match_with_relations,
     recalculate_match_score,
@@ -312,6 +314,13 @@ def _copy_teams_between_seasons(
     return copied_count
 
 
+# ---------- Live Users (Admin Only) ----------
+
+@router.get("/live-users")
+def get_live_users():
+    return manager.get_online_stats()
+
+
 # ---------- Uploads ----------
 
 @router.post("/uploads")
@@ -337,7 +346,8 @@ async def upload_image(file: UploadFile = File(...), db: Session = Depends(get_d
         pass
 
     # Save to database (Neon/Postgres) as persistent storage
-    content_type = file.content_type or "image/jpeg"
+    guessed_type, _ = mimetypes.guess_type(filename)
+    content_type = file.content_type or guessed_type or "image/jpeg"
     file_record = UploadedFile(
         filename=filename,
         content_type=content_type,
@@ -404,12 +414,14 @@ async def update_season(season_id: int, payload: SeasonUpdate, db: Session = Dep
     season = db.query(Season).filter(Season.id == season_id).first()
     if not season:
         raise HTTPException(status_code=404, detail="Season not found")
+    old_logo = extract_upload_filename(season.logo_url)
     data = payload.model_dump(exclude_unset=True)
     if data.get("is_active") is True:
         db.query(Season).filter(Season.id != season_id).update({Season.is_active: False})
     for k, v in data.items():
         setattr(season, k, v)
-    cleanup_unused_uploads(db)
+    if "logo_url" in data and old_logo:
+        cleanup_unused_uploads(db, candidate_filenames=[old_logo])
     db.commit()
     db.refresh(season)
     await _broadcast_update("seasons_updated", season_id=season.id)
@@ -421,8 +433,18 @@ async def delete_season(season_id: int, db: Session = Depends(get_db)):
     season = db.query(Season).filter(Season.id == season_id).first()
     if not season:
         raise HTTPException(status_code=404, detail="Season not found")
+    old_files = [
+        fn
+        for fn in (
+            [extract_upload_filename(season.logo_url)]
+            + [extract_upload_filename(t.logo_url) for t in season.teams]
+            + [extract_upload_filename(sp.logo_url) for sp in season.sponsors]
+        )
+        if fn
+    ]
     db.delete(season)
-    cleanup_unused_uploads(db)
+    if old_files:
+        cleanup_unused_uploads(db, candidate_filenames=old_files)
     db.commit()
     await _broadcast_update("seasons_updated")
 
@@ -478,6 +500,7 @@ async def update_team(team_id: int, payload: TeamUpdate, db: Session = Depends(g
     )
     if not team:
         raise HTTPException(status_code=404, detail="Team not found")
+    old_logo = extract_upload_filename(team.logo_url)
     data = payload.model_dump(exclude_unset=True)
     if "name" in data and data["name"]:
         data["name"] = format_title_case(data["name"])
@@ -487,7 +510,8 @@ async def update_team(team_id: int, payload: TeamUpdate, db: Session = Depends(g
         data["short_name"] = data["short_name"].strip().upper()
     for k, v in data.items():
         setattr(team, k, v)
-    cleanup_unused_uploads(db)
+    if "logo_url" in data and old_logo:
+        cleanup_unused_uploads(db, candidate_filenames=[old_logo])
     db.commit()
     db.refresh(team)
     await _broadcast_update("teams_updated", season_id=team.season_id)
@@ -500,6 +524,7 @@ async def delete_team(team_id: int, db: Session = Depends(get_db)):
     if not team:
         raise HTTPException(status_code=404, detail="Team not found")
     season_id = team.season_id
+    old_logo = extract_upload_filename(team.logo_url)
     team_matches = (
         db.query(Match)
         .filter((Match.home_team_id == team_id) | (Match.away_team_id == team_id))
@@ -510,7 +535,8 @@ async def delete_team(team_id: int, db: Session = Depends(get_db)):
     db.query(TableAdjustment).filter(TableAdjustment.team_id == team_id).delete(synchronize_session=False)
     db.flush()
     db.delete(team)
-    cleanup_unused_uploads(db)
+    if old_logo:
+        cleanup_unused_uploads(db, candidate_filenames=[old_logo])
     db.commit()
     await _broadcast_update("teams_updated", season_id=season_id)
 
@@ -1371,10 +1397,12 @@ async def update_sponsor(sponsor_id: int, payload: SponsorUpdate, db: Session = 
     sponsor = db.query(Sponsor).filter(Sponsor.id == sponsor_id).first()
     if not sponsor:
         raise HTTPException(status_code=404, detail="Sponsor not found")
+    old_logo = extract_upload_filename(sponsor.logo_url)
     data = payload.model_dump(exclude_unset=True)
     for k, v in data.items():
         setattr(sponsor, k, v)
-    cleanup_unused_uploads(db)
+    if "logo_url" in data and old_logo:
+        cleanup_unused_uploads(db, candidate_filenames=[old_logo])
     db.commit()
     db.refresh(sponsor)
     await _broadcast_update("sponsors_updated", season_id=sponsor.season_id)
@@ -1387,8 +1415,10 @@ async def delete_sponsor(sponsor_id: int, db: Session = Depends(get_db)):
     if not sponsor:
         raise HTTPException(status_code=404, detail="Sponsor not found")
     season_id = sponsor.season_id
+    old_logo = extract_upload_filename(sponsor.logo_url)
     db.delete(sponsor)
-    cleanup_unused_uploads(db)
+    if old_logo:
+        cleanup_unused_uploads(db, candidate_filenames=[old_logo])
     db.commit()
     await _broadcast_update("sponsors_updated", season_id=season_id)
 
