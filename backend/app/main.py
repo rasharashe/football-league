@@ -1,14 +1,16 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy.orm import Session
 
 from .config import FRONTEND_DIST_DIR, UPLOAD_DIR
-from .database import Base, SessionLocal, engine
+from .database import Base, SessionLocal, engine, get_db
 from .migrations import run_startup_migrations
+from .models import UploadedFile
 from .routers import admin, auth, public
 from .seed import seed_initial_data
 from .ws import manager
@@ -41,7 +43,20 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.mount("/uploads", StaticFiles(directory=str(UPLOAD_DIR)), name="uploads")
+@app.get("/uploads/{filename}")
+def serve_upload(filename: str, db: Session = Depends(get_db)):
+    file_record = db.query(UploadedFile).filter(UploadedFile.filename == filename).first()
+    if file_record:
+        return Response(
+            content=file_record.data,
+            media_type=file_record.content_type,
+            headers={"Cache-Control": "public, max-age=31536000, immutable"},
+        )
+    file_path = UPLOAD_DIR / filename
+    if file_path.is_file():
+        return FileResponse(str(file_path))
+    raise HTTPException(status_code=404, detail="File not found")
+
 
 app.include_router(auth.router)
 app.include_router(public.router)

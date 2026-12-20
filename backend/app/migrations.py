@@ -110,3 +110,64 @@ def run_startup_migrations(engine: Engine) -> None:
                     conn.execute(text("CREATE INDEX ix_players_name ON players (name)"))
                     conn.execute(text("CREATE INDEX ix_players_phone ON players (phone)"))
                     conn.execute(text("PRAGMA foreign_keys=ON"))
+
+        # Ensure uploaded_files table exists for persistent Neon/Postgres & SQLite storage
+        if "uploaded_files" not in table_names:
+            if is_postgres:
+                conn.execute(
+                    text(
+                        """
+                        CREATE TABLE IF NOT EXISTS uploaded_files (
+                            id SERIAL PRIMARY KEY,
+                            filename VARCHAR(255) UNIQUE NOT NULL,
+                            content_type VARCHAR(100) NOT NULL,
+                            data BYTEA NOT NULL,
+                            created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL
+                        );
+                        CREATE INDEX IF NOT EXISTS ix_uploaded_files_filename ON uploaded_files (filename);
+                        """
+                    )
+                )
+            else:
+                conn.execute(
+                    text(
+                        """
+                        CREATE TABLE IF NOT EXISTS uploaded_files (
+                            id INTEGER PRIMARY KEY AUTOINCREMENT,
+                            filename VARCHAR(255) UNIQUE NOT NULL,
+                            content_type VARCHAR(100) NOT NULL,
+                            data BLOB NOT NULL,
+                            created_at DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL
+                        );
+                        CREATE INDEX IF NOT EXISTS ix_uploaded_files_filename ON uploaded_files (filename);
+                        """
+                    )
+                )
+
+    # Sync any existing local files in UPLOAD_DIR to DB if not already stored
+    try:
+        from .config import UPLOAD_DIR
+        import mimetypes
+        if UPLOAD_DIR.exists():
+            with engine.begin() as conn:
+                for file_path in UPLOAD_DIR.iterdir():
+                    if file_path.is_file() and not file_path.name.startswith("."):
+                        exists = conn.execute(
+                            text("SELECT 1 FROM uploaded_files WHERE filename = :fn"),
+                            {"fn": file_path.name},
+                        ).first()
+                        if not exists:
+                            mime, _ = mimetypes.guess_type(file_path.name)
+                            content_type = mime or "application/octet-stream"
+                            file_bytes = file_path.read_bytes()
+                            conn.execute(
+                                text(
+                                    """
+                                    INSERT INTO uploaded_files (filename, content_type, data)
+                                    VALUES (:fn, :ct, :dt)
+                                    """
+                                ),
+                                {"fn": file_path.name, "ct": content_type, "dt": file_bytes},
+                            )
+    except Exception:
+        pass

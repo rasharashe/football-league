@@ -1,7 +1,8 @@
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 from sqlalchemy.orm import Session, joinedload
 
-from .models import Match, MatchEvent, Player, Season, Team, TeamPlayer
+from .config import UPLOAD_DIR
+from .models import Match, MatchEvent, Player, Season, Sponsor, Team, TeamPlayer, UploadedFile
 from .schemas import (
     GlobalPlayerOut,
     MatchEventOut,
@@ -48,6 +49,43 @@ def recalculate_match_score(db: Session, match: Match) -> None:
                 home_score += 1
     match.home_score = home_score
     match.away_score = away_score
+
+
+def cleanup_unused_uploads(db: Session, keep_filename: Optional[str] = None) -> int:
+    """Deletes uploaded files from DB & disk that are no longer referenced by any team, season, or sponsor."""
+    active_urls: Set[str] = set()
+
+    for (url,) in db.query(Team.logo_url).filter(Team.logo_url.isnot(None)).all():
+        if url:
+            active_urls.add(url.strip())
+    for (url,) in db.query(Season.logo_url).filter(Season.logo_url.isnot(None)).all():
+        if url:
+            active_urls.add(url.strip())
+    for (url,) in db.query(Sponsor.logo_url).filter(Sponsor.logo_url.isnot(None)).all():
+        if url:
+            active_urls.add(url.strip())
+
+    active_filenames = {
+        u.split("/uploads/")[-1] for u in active_urls if "/uploads/" in u
+    }
+    if keep_filename:
+        active_filenames.add(keep_filename)
+
+    # Find unreferenced files in UploadedFile table
+    unused_files = db.query(UploadedFile).filter(~UploadedFile.filename.in_(active_filenames)).all()
+    deleted_count = 0
+    for f in unused_files:
+        db.delete(f)
+        deleted_count += 1
+        # Also remove from disk cache if present
+        try:
+            local_p = UPLOAD_DIR / f.filename
+            if local_p.is_file():
+                local_p.unlink()
+        except Exception:
+            pass
+
+    return deleted_count
 
 
 def serialize_match(match: Match, db: Optional[Session] = None) -> MatchOut:

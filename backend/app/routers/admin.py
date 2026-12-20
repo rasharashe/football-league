@@ -14,6 +14,7 @@ from ..auth import get_current_admin
 from ..config import UPLOAD_DIR
 from ..database import get_db
 from ..helpers import (
+    cleanup_unused_uploads,
     format_title_case,
     get_match_with_relations,
     recalculate_match_score,
@@ -30,6 +31,7 @@ from ..models import (
     TableAdjustment,
     Team,
     TeamPlayer,
+    UploadedFile,
 )
 from ..schemas import (
     AutoScheduleRequest,
@@ -313,7 +315,7 @@ def _copy_teams_between_seasons(
 # ---------- Uploads ----------
 
 @router.post("/uploads")
-async def upload_image(file: UploadFile = File(...)):
+async def upload_image(file: UploadFile = File(...), db: Session = Depends(get_db)):
     ext = Path(file.filename or "").suffix.lower()
     if ext not in ALLOWED_IMAGE_EXTENSIONS:
         raise HTTPException(
@@ -325,9 +327,25 @@ async def upload_image(file: UploadFile = File(...)):
         raise HTTPException(status_code=400, detail="File too large (max 5MB)")
 
     filename = f"{uuid.uuid4().hex}{ext}"
-    dest = UPLOAD_DIR / filename
-    with open(dest, "wb") as f:
-        f.write(content)
+
+    # Also save to local UPLOAD_DIR for instant local filesystem cache
+    try:
+        dest = UPLOAD_DIR / filename
+        with open(dest, "wb") as f:
+            f.write(content)
+    except Exception:
+        pass
+
+    # Save to database (Neon/Postgres) as persistent storage
+    content_type = file.content_type or "image/jpeg"
+    file_record = UploadedFile(
+        filename=filename,
+        content_type=content_type,
+        data=content,
+    )
+    db.add(file_record)
+    db.commit()
+
     return {"url": f"/uploads/{filename}"}
 
 
@@ -391,6 +409,7 @@ async def update_season(season_id: int, payload: SeasonUpdate, db: Session = Dep
         db.query(Season).filter(Season.id != season_id).update({Season.is_active: False})
     for k, v in data.items():
         setattr(season, k, v)
+    cleanup_unused_uploads(db)
     db.commit()
     db.refresh(season)
     await _broadcast_update("seasons_updated", season_id=season.id)
@@ -403,6 +422,7 @@ async def delete_season(season_id: int, db: Session = Depends(get_db)):
     if not season:
         raise HTTPException(status_code=404, detail="Season not found")
     db.delete(season)
+    cleanup_unused_uploads(db)
     db.commit()
     await _broadcast_update("seasons_updated")
 
@@ -467,6 +487,7 @@ async def update_team(team_id: int, payload: TeamUpdate, db: Session = Depends(g
         data["short_name"] = data["short_name"].strip().upper()
     for k, v in data.items():
         setattr(team, k, v)
+    cleanup_unused_uploads(db)
     db.commit()
     db.refresh(team)
     await _broadcast_update("teams_updated", season_id=team.season_id)
@@ -489,6 +510,7 @@ async def delete_team(team_id: int, db: Session = Depends(get_db)):
     db.query(TableAdjustment).filter(TableAdjustment.team_id == team_id).delete(synchronize_session=False)
     db.flush()
     db.delete(team)
+    cleanup_unused_uploads(db)
     db.commit()
     await _broadcast_update("teams_updated", season_id=season_id)
 
@@ -1352,6 +1374,7 @@ async def update_sponsor(sponsor_id: int, payload: SponsorUpdate, db: Session = 
     data = payload.model_dump(exclude_unset=True)
     for k, v in data.items():
         setattr(sponsor, k, v)
+    cleanup_unused_uploads(db)
     db.commit()
     db.refresh(sponsor)
     await _broadcast_update("sponsors_updated", season_id=sponsor.season_id)
@@ -1365,6 +1388,7 @@ async def delete_sponsor(sponsor_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Sponsor not found")
     season_id = sponsor.season_id
     db.delete(sponsor)
+    cleanup_unused_uploads(db)
     db.commit()
     await _broadcast_update("sponsors_updated", season_id=season_id)
 

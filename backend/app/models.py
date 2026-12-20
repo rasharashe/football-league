@@ -5,6 +5,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -181,4 +182,14 @@ class AdminUser(Base):
     username = Column(String(80), unique=True, nullable=False, index=True)
     password_hash = Column(String(255), nullable=False)
     role = Column(String(30), nullable=False, default="ADMIN")
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class UploadedFile(Base):
+    __tablename__ = "uploaded_files"
+
+    id = Column(Integer, primary_key=True, index=True)
+    filename = Column(String(255), unique=True, nullable=False, index=True)
+    content_type = Column(String(100), nullable=False, default="image/jpeg")
+    data = Column(LargeBinary, nullable=False)
     created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
