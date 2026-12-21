@@ -1419,7 +1419,7 @@ async def generate_final(
     if any(w is None for w in winner_ids):
         raise HTTPException(
             status_code=400,
-            detail="Please enter the penalty shootout result for drawn Semi-Final match(es) before generating the Final",
+            detail="Please enter the penalty shootout result or select a toss winner for drawn Semi-Final match(es) before generating the Final",
         )
     if winner_ids[0] == winner_ids[1]:
         raise HTTPException(
@@ -1533,8 +1533,25 @@ async def update_match_shootout(
             detail="Penalty shootout can only be recorded when the match score is drawn",
         )
 
+    toss_provided = "toss_winner_team_id" in payload.model_fields_set
+    if toss_provided and payload.toss_winner_team_id is not None:
+        if match.home_score != match.away_score or payload.home_penalties != payload.away_penalties:
+            raise HTTPException(
+                status_code=400,
+                detail="Toss winner can only be selected when both regular score and shootout score are tied",
+            )
+        if payload.toss_winner_team_id not in (match.home_team_id, match.away_team_id):
+            raise HTTPException(
+                status_code=400,
+                detail="Selected toss winner must be one of the teams in this match",
+            )
+
     match.home_penalties = payload.home_penalties
     match.away_penalties = payload.away_penalties
+    if payload.home_penalties != payload.away_penalties:
+        match.toss_winner_team_id = None
+    elif toss_provided:
+        match.toss_winner_team_id = payload.toss_winner_team_id
     db.commit()
     full_match = get_match_with_relations(db, match.id)
     await _broadcast_update("match_updated", season_id=match.season_id, match_id=match.id)

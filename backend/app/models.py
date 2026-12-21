@@ -116,6 +116,7 @@ class Match(Base):
     away_score = Column(Integer, nullable=False, default=0)
     home_penalties = Column(Integer, nullable=False, default=0)
     away_penalties = Column(Integer, nullable=False, default=0)
+    toss_winner_team_id = Column(Integer, ForeignKey("teams.id", ondelete="SET NULL"), nullable=True)
     half_started_at = Column(DateTime(timezone=True), nullable=True)
     notes = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)

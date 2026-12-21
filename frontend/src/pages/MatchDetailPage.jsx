@@ -57,8 +57,13 @@ export function MatchDetailPage() {
   const stageBadge =
     match.stage === 'SEMI_FINAL' ? 'Semi-Final' : match.stage === 'FINAL' ? 'Final' : null;
   const hasShootout = (match.home_penalties || 0) > 0 || (match.away_penalties || 0) > 0;
+  const tossWinnerName = match.toss_winner_team_id
+    ? match.toss_winner_team_id === match.home_team.id
+      ? match.home_team.name
+      : match.away_team.name
+    : null;
   const shootoutWinnerName =
-    hasShootout && match.winner_team_id
+    !tossWinnerName && hasShootout && match.winner_team_id
       ? match.winner_team_id === match.home_team.id
         ? match.home_team.name
         : match.away_team.name
@@ -180,9 +185,11 @@ export function MatchDetailPage() {
           </Link>
         </div>
 
-        {shootoutWinnerName && (
+        {(tossWinnerName || shootoutWinnerName) && (
           <div className="mt-4 text-center text-xs font-bold text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-xl py-2 px-3">
-            {shootoutWinnerName} won on penalty shootout ({match.home_penalties} - {match.away_penalties})
+            {tossWinnerName
+              ? `${tossWinnerName} won by toss${hasShootout ? ` (after ${match.home_penalties} - ${match.away_penalties} shootout)` : ''}`
+              : `${shootoutWinnerName} won on penalty shootout (${match.home_penalties} - ${match.away_penalties})`}
           </div>
         )}
       </section>

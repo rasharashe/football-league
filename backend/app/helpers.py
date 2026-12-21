@@ -44,6 +44,9 @@ def get_knockout_winner_id(match: Match) -> Optional[int]:
         return match.home_team_id
     if away_pen > home_pen:
         return match.away_team_id
+    toss_id = getattr(match, "toss_winner_team_id", None)
+    if toss_id in (match.home_team_id, match.away_team_id):
+        return toss_id
     return None
 
 
@@ -75,10 +78,11 @@ def recalculate_match_score(db: Session, match: Match) -> None:
                 home_score += 1
     match.home_score = home_score
     match.away_score = away_score
-    # Clear stale penalty shootout score if regular score is no longer tied
+    # Clear stale penalty shootout / toss result if regular score is no longer tied
     if home_score != away_score:
         match.home_penalties = 0
         match.away_penalties = 0
+        match.toss_winner_team_id = None
 
 
 def extract_upload_filename(url: Optional[str]) -> Optional[str]:
@@ -174,6 +178,7 @@ def serialize_match(
 
     home_pen = int(getattr(match, "home_penalties", 0) or 0)
     away_pen = int(getattr(match, "away_penalties", 0) or 0)
+    toss_winner_team_id = getattr(match, "toss_winner_team_id", None)
     stage = match.stage or "GROUP"
     winner_team_id = None
     if match.status == "FULL_TIME" and stage in {"SEMI_FINAL", "FINAL"}:
@@ -235,6 +240,7 @@ def serialize_match(
         away_score=match.away_score,
         home_penalties=home_pen,
         away_penalties=away_pen,
+        toss_winner_team_id=toss_winner_team_id,
         winner_team_id=winner_team_id,
         half_started_at=match.half_started_at,
         notes=match.notes,

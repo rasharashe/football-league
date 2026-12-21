@@ -19,6 +19,7 @@ export function ChampionsCard({ finalMatch, seasonName, compact = false }) {
   const champion = homeWon ? finalMatch.home_team : finalMatch.away_team;
   const runnerUp = homeWon ? finalMatch.away_team : finalMatch.home_team;
   const hasShootout = (finalMatch.home_penalties || 0) > 0 || (finalMatch.away_penalties || 0) > 0;
+  const wonByToss = Boolean(finalMatch.toss_winner_team_id);
   const champScore = homeWon ? finalMatch.home_score : finalMatch.away_score;
   const runnerScore = homeWon ? finalMatch.away_score : finalMatch.home_score;
   const champPen = homeWon ? finalMatch.home_penalties : finalMatch.away_penalties;
@@ -103,6 +104,11 @@ export function ChampionsCard({ finalMatch, seasonName, compact = false }) {
           {hasShootout && (
             <span className="rounded-md bg-amber-400/20 px-2 py-0.5 text-[10px] font-bold text-amber-200 score-num ring-1 ring-amber-400/40">
               Pen: {champPen} - {runnerPen}
+            </span>
+          )}
+          {wonByToss && (
+            <span className="rounded-md bg-teal-400/20 px-2 py-0.5 text-[10px] font-bold text-teal-200 ring-1 ring-teal-400/40">
+              Won by Toss
             </span>
           )}
         </div>

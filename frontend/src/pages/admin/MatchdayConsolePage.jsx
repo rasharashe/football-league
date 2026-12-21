@@ -229,7 +229,7 @@ export function MatchdayConsolePage() {
                   {canGenerateFinal
                     ? 'Both Semi-Finals are complete. Ready to generate the Final!'
                     : allSemiFullTime && unresolvedSemiFinals.length > 0
-                    ? `Drawn Semi-Final needs penalty shootout score (${unresolvedSemiFinals.map((m) => `Match ${m.match_number ?? m.matchday}`).join(', ')}).`
+                    ? `Drawn Semi-Final needs shootout score or toss winner (${unresolvedSemiFinals.map((m) => `Match ${m.match_number ?? m.matchday}`).join(', ')}).`
                     : `Semi-Finals completed: ${semiFinals.slice(0, 2).filter((m) => m.status === 'FULL_TIME').length}/2.`}
                 </div>
               </div>

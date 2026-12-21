@@ -252,6 +252,7 @@ class MatchPhaseUpdate(BaseModel):
 class MatchShootoutUpdate(BaseModel):
     home_penalties: int = Field(..., ge=0, le=99)
     away_penalties: int = Field(..., ge=0, le=99)
+    toss_winner_team_id: Optional[int] = None
 
 
 class MatchOut(BaseModel):
@@ -270,6 +271,7 @@ class MatchOut(BaseModel):
     away_score: int
     home_penalties: int = 0
     away_penalties: int = 0
+    toss_winner_team_id: Optional[int] = None
     winner_team_id: Optional[int] = None
     half_started_at: Optional[datetime] = None
     notes: Optional[str] = None

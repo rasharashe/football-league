@@ -35,6 +35,8 @@ def run_startup_migrations(engine: Engine) -> None:
                 conn.execute(text("ALTER TABLE matches ADD COLUMN home_penalties INTEGER NOT NULL DEFAULT 0"))
             if "away_penalties" not in match_cols:
                 conn.execute(text("ALTER TABLE matches ADD COLUMN away_penalties INTEGER NOT NULL DEFAULT 0"))
+            if "toss_winner_team_id" not in match_cols:
+                conn.execute(text("ALTER TABLE matches ADD COLUMN toss_winner_team_id INTEGER"))
 
         if "players" in table_names:
             player_cols = {c["name"] for c in inspector.get_columns("players")}

@@ -39,8 +39,13 @@ export function MatchCard({ match, adminLink = false }) {
   const stLabel = stageLabel(match.stage);
   const displayNum = match.match_number ?? match.matchday;
   const hasShootout = (match.home_penalties || 0) > 0 || (match.away_penalties || 0) > 0;
+  const tossWinnerName = match.toss_winner_team_id
+    ? match.toss_winner_team_id === match.home_team.id
+      ? match.home_team.name
+      : match.away_team.name
+    : null;
   const shootoutWinnerName =
-    hasShootout && match.winner_team_id
+    !tossWinnerName && hasShootout && match.winner_team_id
       ? match.winner_team_id === match.home_team.id
         ? match.home_team.name
         : match.away_team.name
@@ -108,10 +113,12 @@ export function MatchCard({ match, adminLink = false }) {
         </div>
       </div>
 
-      {/* Shootout Winner Badge */}
-      {shootoutWinnerName && (
+      {/* Shootout / Toss Winner Badge */}
+      {(tossWinnerName || shootoutWinnerName) && (
         <div className="mt-2.5 text-center text-[11px] font-bold text-amber-300 bg-amber-500/10 border border-amber-500/25 rounded-lg py-1 px-2">
-          {shootoutWinnerName} won on penalties
+          {tossWinnerName
+            ? `${tossWinnerName} won by toss`
+            : `${shootoutWinnerName} won on penalties`}
         </div>
       )}
 

@@ -145,11 +145,31 @@ export function LiveMatchConsolePage() {
       const updated = await api.patch(`/api/v1/admin/matches/${id}/shootout`, {
         home_penalties: 0,
         away_penalties: 0,
+        toss_winner_team_id: null,
       });
       setMatch(updated);
       triggerRefresh();
     } catch (err) {
       setError(err.message || 'Failed to reset shootout');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSelectTossWinner(teamId) {
+    if (!match) return;
+    setBusy(true);
+    setError('');
+    try {
+      const updated = await api.patch(`/api/v1/admin/matches/${id}/shootout`, {
+        home_penalties: match.home_penalties || 0,
+        away_penalties: match.away_penalties || 0,
+        toss_winner_team_id: teamId,
+      });
+      setMatch(updated);
+      triggerRefresh();
+    } catch (err) {
+      setError(err.message || 'Failed to save toss winner');
     } finally {
       setBusy(false);
     }
@@ -178,6 +198,18 @@ export function LiveMatchConsolePage() {
       : awayPen > homePen
       ? match.away_team.name
       : null;
+  const tossWinnerId = match.toss_winner_team_id || null;
+  const tossWinnerName =
+    tossWinnerId === match.home_team.id
+      ? match.home_team.name
+      : tossWinnerId === match.away_team.id
+      ? match.away_team.name
+      : null;
+  const showTossSelector =
+    isKnockout &&
+    match.status !== 'SCHEDULED' &&
+    match.home_score === match.away_score &&
+    homePen === awayPen;
 
   return (
     <div className="space-y-5">
@@ -276,7 +308,7 @@ export function LiveMatchConsolePage() {
                   No fixed shot limit — just add each scored penalty. Higher score wins.
                 </p>
               </div>
-              {(homePen > 0 || awayPen > 0) && (
+              {(homePen > 0 || awayPen > 0 || tossWinnerId) && (
                 <button
                   type="button"
                   disabled={busy || blockedByInactiveSeason}
@@ -324,14 +356,64 @@ export function LiveMatchConsolePage() {
               ))}
             </div>
 
+            {showTossSelector && (
+              <div className="rounded-xl border border-teal-500/35 bg-slate-950/75 p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-teal-300">
+                      Select Winner (Toss)
+                    </div>
+                    <p className="text-[10px] text-slate-400">
+                      Score and shootout are tied — select the winner decided by toss.
+                    </p>
+                  </div>
+                  {tossWinnerId && (
+                    <button
+                      type="button"
+                      disabled={busy || blockedByInactiveSeason}
+                      onClick={() => handleSelectTossWinner(null)}
+                      className="text-[10px] font-semibold text-slate-400 hover:text-white"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {[match.home_team, match.away_team].map((team) => {
+                    const selected = tossWinnerId === team.id;
+                    return (
+                      <button
+                        key={team.id}
+                        type="button"
+                        disabled={busy || blockedByInactiveSeason}
+                        onClick={() => handleSelectTossWinner(team.id)}
+                        className={`rounded-xl px-3 py-2.5 text-xs font-bold transition flex items-center justify-center gap-1.5 border ${
+                          selected
+                            ? 'bg-emerald-500 text-slate-950 border-emerald-400 shadow-md shadow-emerald-500/20'
+                            : 'bg-slate-900 text-slate-200 border-slate-700 hover:border-teal-400/60 hover:bg-slate-800'
+                        }`}
+                      >
+                        {selected && <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />}
+                        <span className="truncate">{team.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <div className="text-center text-xs font-bold">
               {penLeaderName ? (
                 <span className="text-emerald-300">
                   Shootout {match.status === 'FULL_TIME' ? 'Winner' : 'Leader'}: {penLeaderName} ({homePen} - {awayPen})
                 </span>
+              ) : tossWinnerName ? (
+                <span className="text-emerald-300">
+                  Winner (Toss): {tossWinnerName}
+                </span>
               ) : (
                 <span className="text-amber-200/80">
-                  Shootout tied — add shootout goals until one team leads.
+                  Tied — add shootout goals or select a toss winner above.
                 </span>
               )}
             </div>

@@ -1139,7 +1139,7 @@ export function AdminDashboardPage() {
                         {canGenerateFinal
                           ? 'Both Semi-Finals are Full Time with winners decided. Ready to generate the Final!'
                           : allSemiFullTime && unresolvedSfs.length > 0
-                          ? `Record the penalty shootout result for drawn Semi-Final (${unresolvedSfs.map((m) => `Match ${m.match_number ?? m.matchday}`).join(', ')}) before generating the Final.`
+                          ? `Record the penalty shootout result or select a toss winner for drawn Semi-Final (${unresolvedSfs.map((m) => `Match ${m.match_number ?? m.matchday}`).join(', ')}) before generating the Final.`
                           : `Semi-Finals completed: ${semiFinals.slice(0, 2).filter((m) => m.status === 'FULL_TIME').length}/2.`}
                       </div>
                     </div>

@@ -1025,7 +1025,7 @@ def test_knockout_flow_shootout_and_matchday_operator_progression(client: TestCl
         == 400
     )
 
-    # Tied shootout (5-5) still blocks Final
+    # Tied shootout (5-5) still blocks Final until winner is chosen by toss or shootout
     tied_so = client.patch(
         f"/api/v1/admin/matches/{sf2['id']}/shootout",
         headers=md_headers,
@@ -1040,7 +1040,30 @@ def test_knockout_flow_shootout_and_matchday_operator_progression(client: TestCl
         == 400
     )
 
-    # Sudden-death shootout (5-6 away wins — no fixed shot limit!)
+    # Toss winner must be one of the two teams in the match
+    assert (
+        client.patch(
+            f"/api/v1/admin/matches/{sf2['id']}/shootout",
+            headers=md_headers,
+            json={"home_penalties": 5, "away_penalties": 5, "toss_winner_team_id": 999999},
+        ).status_code
+        == 400
+    )
+
+    # Select toss winner while score & shootout are tied (5-5) -> resolves winner
+    toss_decided = client.patch(
+        f"/api/v1/admin/matches/{sf2['id']}/shootout",
+        headers=md_headers,
+        json={
+            "home_penalties": 5,
+            "away_penalties": 5,
+            "toss_winner_team_id": sf2["home_team"]["id"],
+        },
+    ).json()
+    assert toss_decided["toss_winner_team_id"] == sf2["home_team"]["id"]
+    assert toss_decided["winner_team_id"] == sf2["home_team"]["id"]
+
+    # Advancing shootout to non-tied (5-6) automatically clears toss winner
     sf2_decided = client.patch(
         f"/api/v1/admin/matches/{sf2['id']}/shootout",
         headers=md_headers,
@@ -1048,7 +1071,22 @@ def test_knockout_flow_shootout_and_matchday_operator_progression(client: TestCl
     ).json()
     assert sf2_decided["home_penalties"] == 5
     assert sf2_decided["away_penalties"] == 6
+    assert sf2_decided["toss_winner_team_id"] is None
     assert sf2_decided["winner_team_id"] == sf2["away_team"]["id"]
+
+    # Cannot pick toss winner when shootout is not tied (5-6)
+    assert (
+        client.patch(
+            f"/api/v1/admin/matches/{sf2['id']}/shootout",
+            headers=md_headers,
+            json={
+                "home_penalties": 5,
+                "away_penalties": 6,
+                "toss_winner_team_id": sf2["home_team"]["id"],
+            },
+        ).status_code
+        == 400
+    )
 
     # Generate Final succeeds for MATCHDAY operator and pairs the two winners
     final_res = client.post(
