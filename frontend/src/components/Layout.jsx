@@ -1,5 +1,5 @@
 import { Link, NavLink, useLocation } from 'react-router-dom';
-import { CalendarDays, Trophy, Users, Radio, LogIn, ShieldCheck } from 'lucide-react';
+import { CalendarDays, Trophy, Users, Radio, ShieldCheck } from 'lucide-react';
 import { useLeague } from '../context/LeagueContext';
 import { LeagueLogo } from './ClubCrest';
 import { SponsorsSection } from './SponsorsSection';
@@ -9,16 +9,20 @@ export function Layout({ children }) {
   const location = useLocation();
   const isAdminRoute = location.pathname.startsWith('/admin') || location.pathname.startsWith('/matchday');
 
-  // Navigation items: Matches, Point Table, Teams + discrete Login/Matchday/Admin button
+  // Navigation items: Matches, Point Table, Teams (+ Admin/Matchday only when signed in)
   const navItems = [
     { to: '/', label: 'Matches', icon: CalendarDays, end: true },
     { to: '/standings', label: 'Point Table', icon: Trophy },
     { to: '/teams', label: 'Teams', icon: Users },
-    {
-      to: adminUser ? (isMatchdayUser ? '/matchday' : '/admin') : '/admin/login',
-      label: adminUser ? (isMatchdayUser ? 'Matchday' : 'Admin') : 'Login',
-      icon: adminUser ? ShieldCheck : LogIn,
-    },
+    ...(adminUser
+      ? [
+          {
+            to: isMatchdayUser ? '/matchday' : '/admin',
+            label: isMatchdayUser ? 'Matchday' : 'Admin',
+            icon: ShieldCheck,
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -103,8 +107,12 @@ export function Layout({ children }) {
         {selectedSeason?.league_name || 'Focus Football League'} • Focus Kaithakkund
       </footer>
 
-      {/* Mobile Bottom Navigation (clean 4 tabs: Matches, Point Table, Teams, Login/Admin) */}
-      <nav className="sm:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[#097379]/30 bg-[#082038]/95 backdrop-blur-md grid grid-cols-4">
+      {/* Mobile Bottom Navigation (3 tabs when logged out, 4 when signed in) */}
+      <nav
+        className={`sm:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[#097379]/30 bg-[#082038]/95 backdrop-blur-md grid ${
+          navItems.length === 4 ? 'grid-cols-4' : 'grid-cols-3'
+        }`}
+      >
         {navItems.map((item) => {
           const Icon = item.icon;
           return (
