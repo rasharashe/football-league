@@ -62,6 +62,7 @@ def serve_upload(filename: str, db: Session = Depends(get_db)):
 app.include_router(auth.router)
 app.include_router(public.router)
 app.include_router(admin.router)
+app.include_router(admin.matchday_router)
 
 
 @app.websocket("/ws/live")
@@ -72,7 +73,8 @@ async def websocket_live(websocket: WebSocket):
     if token:
         db = SessionLocal()
         try:
-            is_admin = verify_admin_token(token, db) is not None
+            user = verify_admin_token(token, db)
+            is_admin = bool(user and user.role == "ADMIN")
         finally:
             db.close()
 

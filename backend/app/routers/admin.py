@@ -11,7 +11,13 @@ from openpyxl import load_workbook
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
-from ..auth import get_current_admin
+from ..auth import (
+    ROLE_ADMIN,
+    ensure_can_control_match,
+    hash_password,
+    require_full_admin,
+    require_matchday_access,
+)
 from ..config import UPLOAD_DIR
 from ..database import get_db
 from ..helpers import (
@@ -25,6 +31,7 @@ from ..helpers import (
     serialize_team,
 )
 from ..models import (
+    AdminUser,
     Match,
     MatchEvent,
     Player,
@@ -36,6 +43,9 @@ from ..models import (
     UploadedFile,
 )
 from ..schemas import (
+    AdminUserCreate,
+    AdminUserOut,
+    AdminUserUpdate,
     AutoScheduleRequest,
     BulkImportResult,
     CarryOverTeamsRequest,
@@ -68,7 +78,13 @@ from ..ws import manager
 router = APIRouter(
     prefix="/api/v1/admin",
     tags=["admin"],
-    dependencies=[Depends(get_current_admin)],
+    dependencies=[Depends(require_full_admin)],
+)
+
+matchday_router = APIRouter(
+    prefix="/api/v1/admin",
+    tags=["matchday"],
+    dependencies=[Depends(require_matchday_access)],
 )
 
 ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".svg", ".gif"}
@@ -319,6 +335,79 @@ def _copy_teams_between_seasons(
 @router.get("/live-users")
 def get_live_users():
     return manager.get_online_stats()
+
+
+# ---------- Users / Matchday Operators (Full Admin Only) ----------
+
+@router.get("/users", response_model=List[AdminUserOut])
+def list_users(db: Session = Depends(get_db)):
+    return db.query(AdminUser).order_by(AdminUser.created_at.asc(), AdminUser.id.asc()).all()
+
+
+@router.post("/users", response_model=AdminUserOut, status_code=status.HTTP_201_CREATED)
+def create_user(payload: AdminUserCreate, db: Session = Depends(get_db)):
+    clean_username = payload.username.strip()
+    if len(clean_username) < 3:
+        raise HTTPException(status_code=400, detail="Username must be at least 3 characters")
+    existing = (
+        db.query(AdminUser)
+        .filter(func.lower(AdminUser.username) == clean_username.lower())
+        .first()
+    )
+    if existing:
+        raise HTTPException(status_code=400, detail="Username already exists")
+    user = AdminUser(
+        username=clean_username,
+        password_hash=hash_password(payload.password),
+        role=payload.role,
+        is_active=payload.is_active,
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+@router.patch("/users/{user_id}", response_model=AdminUserOut)
+def update_user(
+    user_id: int,
+    payload: AdminUserUpdate,
+    current_admin: AdminUser = Depends(require_full_admin),
+    db: Session = Depends(get_db),
+):
+    user = db.query(AdminUser).filter(AdminUser.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    data = payload.model_dump(exclude_unset=True)
+    if user.id == current_admin.id:
+        if data.get("is_active") is False:
+            raise HTTPException(status_code=400, detail="You cannot disable your own account")
+        if "role" in data and data["role"] != ROLE_ADMIN:
+            raise HTTPException(status_code=400, detail="You cannot remove admin role from your own account")
+    if "password" in data and data["password"]:
+        user.password_hash = hash_password(data["password"])
+    if "role" in data and data["role"] is not None:
+        user.role = data["role"]
+    if "is_active" in data and data["is_active"] is not None:
+        user.is_active = data["is_active"]
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+@router.delete("/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_user(
+    user_id: int,
+    current_admin: AdminUser = Depends(require_full_admin),
+    db: Session = Depends(get_db),
+):
+    user = db.query(AdminUser).filter(AdminUser.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    if user.id == current_admin.id:
+        raise HTTPException(status_code=400, detail="You cannot delete your own account")
+    db.delete(user)
+    db.commit()
 
 
 # ---------- Uploads ----------
@@ -1282,11 +1371,17 @@ async def update_match(match_id: int, payload: MatchUpdate, db: Session = Depend
     return serialize_match(full_match, db)
 
 
-@router.patch("/matches/{match_id}/phase", response_model=MatchOut)
-async def update_match_phase(match_id: int, payload: MatchPhaseUpdate, db: Session = Depends(get_db)):
+@matchday_router.patch("/matches/{match_id}/phase", response_model=MatchOut)
+async def update_match_phase(
+    match_id: int,
+    payload: MatchPhaseUpdate,
+    user: AdminUser = Depends(require_matchday_access),
+    db: Session = Depends(get_db),
+):
     match = db.query(Match).filter(Match.id == match_id).first()
     if not match:
         raise HTTPException(status_code=404, detail="Match not found")
+    ensure_can_control_match(user, match, db)
 
     match.status = payload.status
     if payload.status in {"FIRST_HALF", "SECOND_HALF"}:
@@ -1300,11 +1395,17 @@ async def update_match_phase(match_id: int, payload: MatchPhaseUpdate, db: Sessi
     return serialize_match(full_match, db)
 
 
-@router.post("/matches/{match_id}/events", response_model=MatchOut, status_code=status.HTTP_201_CREATED)
-async def add_match_event(match_id: int, payload: MatchEventCreate, db: Session = Depends(get_db)):
+@matchday_router.post("/matches/{match_id}/events", response_model=MatchOut, status_code=status.HTTP_201_CREATED)
+async def add_match_event(
+    match_id: int,
+    payload: MatchEventCreate,
+    user: AdminUser = Depends(require_matchday_access),
+    db: Session = Depends(get_db),
+):
     match = db.query(Match).filter(Match.id == match_id).first()
     if not match:
         raise HTTPException(status_code=404, detail="Match not found")
+    ensure_can_control_match(user, match, db)
     if payload.team_id not in (match.home_team_id, match.away_team_id):
         raise HTTPException(status_code=400, detail="Team does not belong to this match")
 
@@ -1345,12 +1446,17 @@ async def add_match_event(match_id: int, payload: MatchEventCreate, db: Session 
     return serialize_match(full_match, db)
 
 
-@router.delete("/events/{event_id}", response_model=MatchOut)
-async def delete_match_event(event_id: int, db: Session = Depends(get_db)):
+@matchday_router.delete("/events/{event_id}", response_model=MatchOut)
+async def delete_match_event(
+    event_id: int,
+    user: AdminUser = Depends(require_matchday_access),
+    db: Session = Depends(get_db),
+):
     event = db.query(MatchEvent).filter(MatchEvent.id == event_id).first()
     if not event:
         raise HTTPException(status_code=404, detail="Event not found")
     match = db.query(Match).filter(Match.id == event.match_id).first()
+    ensure_can_control_match(user, match, db)
     db.delete(event)
     db.flush()
     recalculate_match_score(db, match)

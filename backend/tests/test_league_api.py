@@ -687,3 +687,209 @@ def test_live_users_count_is_admin_only(client: TestClient):
     stats_end = client.get("/api/v1/admin/live-users", headers=headers)
     assert stats_end.status_code == 200
     assert stats_end.json() == {"online_users": 0, "active_connections": 0}
+
+
+def test_matchday_operator_permissions_and_active_season_scope(client: TestClient):
+    admin_headers = get_admin_headers(client)
+
+    # Active season matches
+    active_season = client.get("/api/v1/seasons/active").json()
+    active_matches = client.get(f"/api/v1/seasons/{active_season['id']}/matches").json()
+    active_match = active_matches[0]
+    active_match_id = active_match["id"]
+
+    # Create an inactive season + team + match
+    inactive_season = client.post(
+        "/api/v1/admin/seasons",
+        headers=admin_headers,
+        json={"name": "Old Season", "league_name": "Focus Football League", "club_name": "Focus", "is_active": False},
+    ).json()
+    t1 = client.post(
+        "/api/v1/admin/teams",
+        headers=admin_headers,
+        json={"season_id": inactive_season["id"], "name": "Old A", "short_name": "OLA", "group_name": "Group A"},
+    ).json()
+    t2 = client.post(
+        "/api/v1/admin/teams",
+        headers=admin_headers,
+        json={"season_id": inactive_season["id"], "name": "Old B", "short_name": "OLB", "group_name": "Group A"},
+    ).json()
+    inactive_match = client.post(
+        "/api/v1/admin/matches",
+        headers=admin_headers,
+        json={
+            "season_id": inactive_season["id"],
+            "home_team_id": t1["id"],
+            "away_team_id": t2["id"],
+            "matchday": 1,
+            "venue": "Old Turf",
+        },
+    ).json()
+
+    # Admin creates a MATCHDAY user
+    created = client.post(
+        "/api/v1/admin/users",
+        headers=admin_headers,
+        json={"username": "matchday1", "password": "secret123", "role": "MATCHDAY"},
+    )
+    assert created.status_code == 201
+    user_data = created.json()
+    assert user_data["username"] == "matchday1"
+    assert user_data["role"] == "MATCHDAY"
+    assert user_data["is_active"] is True
+    assert "password_hash" not in user_data
+
+    # Admin list users never exposes password_hash
+    users_list = client.get("/api/v1/admin/users", headers=admin_headers)
+    assert users_list.status_code == 200
+    assert any(u["username"] == "matchday1" for u in users_list.json())
+    assert all("password_hash" not in u for u in users_list.json())
+
+    # Duplicate username rejected (case-insensitive)
+    dup = client.post(
+        "/api/v1/admin/users",
+        headers=admin_headers,
+        json={"username": "Matchday1", "password": "secret123", "role": "MATCHDAY"},
+    )
+    assert dup.status_code == 400
+
+    # Matchday user logs in
+    login_res = client.post("/api/v1/auth/login", json={"username": "matchday1", "password": "secret123"})
+    assert login_res.status_code == 200
+    assert login_res.json()["role"] == "MATCHDAY"
+    md_token = login_res.json()["access_token"]
+    md_headers = {"Authorization": f"Bearer {md_token}"}
+
+    # /auth/me reports MATCHDAY
+    me_res = client.get("/api/v1/auth/me", headers=md_headers)
+    assert me_res.status_code == 200
+    assert me_res.json()["role"] == "MATCHDAY"
+    assert me_res.json()["is_active"] is True
+
+    # ALLOWED: control active season match (phase, event, undo)
+    phase_res = client.patch(
+        f"/api/v1/admin/matches/{active_match_id}/phase",
+        headers=md_headers,
+        json={"status": "FIRST_HALF"},
+    )
+    assert phase_res.status_code == 200
+    assert phase_res.json()["status"] == "FIRST_HALF"
+
+    ev_res = client.post(
+        f"/api/v1/admin/matches/{active_match_id}/events",
+        headers=md_headers,
+        json={
+            "team_id": active_match["home_team"]["id"],
+            "event_type": "GOAL",
+            "minute": 11,
+        },
+    )
+    assert ev_res.status_code == 201
+    added_event_id = ev_res.json()["events"][-1]["id"]
+
+    undo_res = client.delete(f"/api/v1/admin/events/{added_event_id}", headers=md_headers)
+    assert undo_res.status_code == 200
+
+    # BLOCKED: control inactive season match
+    assert (
+        client.patch(
+            f"/api/v1/admin/matches/{inactive_match['id']}/phase",
+            headers=md_headers,
+            json={"status": "FIRST_HALF"},
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            f"/api/v1/admin/matches/{inactive_match['id']}/events",
+            headers=md_headers,
+            json={"team_id": t1["id"], "event_type": "GOAL", "minute": 5},
+        ).status_code
+        == 403
+    )
+
+    # BLOCKED: all non-matchday admin routes return 403
+    assert client.get("/api/v1/admin/users", headers=md_headers).status_code == 403
+    assert client.get("/api/v1/admin/live-users", headers=md_headers).status_code == 403
+    assert client.get("/api/v1/admin/players", headers=md_headers).status_code == 403
+    assert client.get(f"/api/v1/admin/seasons/{active_season['id']}/teams", headers=md_headers).status_code == 403
+    assert (
+        client.patch(
+            f"/api/v1/admin/matches/{active_match_id}",
+            headers=md_headers,
+            json={"venue": "Hacked Turf"},
+        ).status_code
+        == 403
+    )
+    assert client.delete(f"/api/v1/admin/matches/{active_match_id}", headers=md_headers).status_code == 403
+    assert (
+        client.post(
+            "/api/v1/admin/teams",
+            headers=md_headers,
+            json={"season_id": active_season["id"], "name": "Rogue FC", "short_name": "RGF"},
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            "/api/v1/admin/sponsors",
+            headers=md_headers,
+            json={"name": "Rogue Sponsor"},
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            "/api/v1/admin/adjustments",
+            headers=md_headers,
+            json={"season_id": active_season["id"], "team_id": active_match["home_team"]["id"], "points_delta": 3},
+        ).status_code
+        == 403
+    )
+
+    # Admin disables matchday user -> login & existing token immediately blocked
+    disable_res = client.patch(
+        f"/api/v1/admin/users/{user_data['id']}",
+        headers=admin_headers,
+        json={"is_active": False},
+    )
+    assert disable_res.status_code == 200
+    assert disable_res.json()["is_active"] is False
+
+    assert client.post("/api/v1/auth/login", json={"username": "matchday1", "password": "secret123"}).status_code == 403
+    assert (
+        client.patch(
+            f"/api/v1/admin/matches/{active_match_id}/phase",
+            headers=md_headers,
+            json={"status": "HALF_TIME"},
+        ).status_code
+        == 403
+    )
+
+    # Admin re-enables and resets password
+    assert (
+        client.patch(
+            f"/api/v1/admin/users/{user_data['id']}",
+            headers=admin_headers,
+            json={"is_active": True, "password": "newpassword1"},
+        ).status_code
+        == 200
+    )
+    assert client.post("/api/v1/auth/login", json={"username": "matchday1", "password": "secret123"}).status_code == 401
+    assert client.post("/api/v1/auth/login", json={"username": "matchday1", "password": "newpassword1"}).status_code == 200
+
+    # Admin self-lockout protection
+    admin_me = client.get("/api/v1/auth/me", headers=admin_headers).json()
+    assert (
+        client.patch(f"/api/v1/admin/users/{admin_me['id']}", headers=admin_headers, json={"is_active": False}).status_code
+        == 400
+    )
+    assert (
+        client.patch(f"/api/v1/admin/users/{admin_me['id']}", headers=admin_headers, json={"role": "MATCHDAY"}).status_code
+        == 400
+    )
+    assert client.delete(f"/api/v1/admin/users/{admin_me['id']}", headers=admin_headers).status_code == 400
+
+    # Admin deletes matchday user
+    assert client.delete(f"/api/v1/admin/users/{user_data['id']}", headers=admin_headers).status_code == 204
+    assert client.post("/api/v1/auth/login", json={"username": "matchday1", "password": "newpassword1"}).status_code == 401

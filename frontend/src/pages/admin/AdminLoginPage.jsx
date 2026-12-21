@@ -16,8 +16,8 @@ export function AdminLoginPage() {
     setError('');
     setSubmitting(true);
     try {
-      await login(username, password);
-      navigate('/admin', { replace: true });
+      const res = await login(username, password);
+      navigate(res.role === 'MATCHDAY' ? '/matchday' : '/admin', { replace: true });
     } catch (err) {
       setError(err.message || 'Login failed');
     } finally {
@@ -32,9 +32,9 @@ export function AdminLoginPage() {
           <div className="mx-auto h-12 w-12 rounded-2xl bg-emerald-500/15 ring-1 ring-emerald-500/30 flex items-center justify-center">
             <ShieldCheck className="h-6 w-6 text-emerald-400" />
           </div>
-          <h2 className="text-xl font-extrabold text-white">Club Admin Sign In</h2>
+          <h2 className="text-xl font-extrabold text-white">Club Admin / Matchday Sign In</h2>
           <p className="text-xs text-slate-400">
-            Manage Focus Football League teams, live scores, cards, point table &amp; sponsors.
+            Sign in as Club Admin or Matchday Operator to control live match scores &amp; cards.
           </p>
         </div>
 
@@ -53,7 +53,7 @@ export function AdminLoginPage() {
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white focus:border-emerald-500 focus:outline-none"
-              placeholder="Enter admin username"
+              placeholder="Enter username"
             />
           </div>
 
@@ -65,7 +65,7 @@ export function AdminLoginPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white focus:border-emerald-500 focus:outline-none"
-              placeholder="Enter admin password"
+              placeholder="Enter password"
             />
           </div>
 
@@ -75,7 +75,7 @@ export function AdminLoginPage() {
             className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 px-4 py-3 text-sm font-bold text-slate-950 transition"
           >
             <Lock className="h-4 w-4" />
-            {submitting ? 'Signing in...' : 'Sign In to Admin'}
+            {submitting ? 'Signing in...' : 'Sign In'}
           </button>
         </form>
       </div>

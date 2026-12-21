@@ -12,7 +12,8 @@ export function LeagueProvider({ children }) {
   const [wsConnected, setWsConnected] = useState(false);
   const [liveTick, setLiveTick] = useState(0);
   const [liveUsers, setLiveUsers] = useState(null);
-  const isAdmin = Boolean(adminUser);
+  const isFullAdmin = adminUser?.role === 'ADMIN';
+  const isMatchdayUser = adminUser?.role === 'MATCHDAY';
 
   const loadSeasons = useCallback(async () => {
     try {
@@ -83,7 +84,7 @@ export function LeagueProvider({ children }) {
         }
       },
       setWsConnected,
-      { includeAuth: isAdmin }
+      { includeAuth: isFullAdmin }
     );
     const pollId = setInterval(() => {
       setLiveTick((t) => t + 1);
@@ -92,13 +93,13 @@ export function LeagueProvider({ children }) {
       disconnect();
       clearInterval(pollId);
     };
-  }, [loadSeasons, isAdmin]);
+  }, [loadSeasons, isFullAdmin]);
 
   useEffect(() => {
-    if (!isAdmin) {
+    if (!isFullAdmin) {
       setLiveUsers(null);
     }
-  }, [isAdmin]);
+  }, [isFullAdmin]);
 
   const login = useCallback(async (username, password) => {
     const res = await api.post('/api/v1/auth/login', { username, password });
@@ -125,6 +126,8 @@ export function LeagueProvider({ children }) {
     setSelectedSeasonId,
     sponsors,
     adminUser,
+    isFullAdmin,
+    isMatchdayUser,
     authChecked,
     login,
     logout,

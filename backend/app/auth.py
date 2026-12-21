@@ -11,9 +11,13 @@ from sqlalchemy.orm import Session
 
 from .config import ACCESS_TOKEN_EXPIRE_HOURS, JWT_ALGORITHM, SECRET_KEY
 from .database import get_db
-from .models import AdminUser
+from .models import AdminUser, Match, Season
 
 bearer_scheme = HTTPBearer(auto_error=False)
+
+ROLE_ADMIN = "ADMIN"
+ROLE_MATCHDAY = "MATCHDAY"
+ALLOWED_OPERATOR_ROLES = {ROLE_ADMIN, ROLE_MATCHDAY}
 
 
 def hash_password(password: str, salt: Optional[str] = None) -> str:
@@ -53,7 +57,10 @@ def verify_admin_token(token: Optional[str], db: Session) -> Optional[AdminUser]
             return None
     except jwt.PyJWTError:
         return None
-    return db.query(AdminUser).filter(AdminUser.username == username).first()
+    user = db.query(AdminUser).filter(AdminUser.username == username).first()
+    if not user or not user.is_active:
+        return None
+    return user
 
 
 def get_current_admin(
@@ -76,5 +83,36 @@ def get_current_admin(
 
     admin = db.query(AdminUser).filter(AdminUser.username == username).first()
     if not admin:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Admin account not found")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Account not found")
+    if not admin.is_active:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is disabled")
     return admin
+
+
+def require_full_admin(user: AdminUser = Depends(get_current_admin)) -> AdminUser:
+    if user.role != ROLE_ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Full admin access required",
+        )
+    return user
+
+
+def require_matchday_access(user: AdminUser = Depends(get_current_admin)) -> AdminUser:
+    if user.role not in ALLOWED_OPERATOR_ROLES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Matchday operator or admin access required",
+        )
+    return user
+
+
+def ensure_can_control_match(user: AdminUser, match: Match, db: Session) -> None:
+    if user.role == ROLE_ADMIN:
+        return
+    season = db.query(Season).filter(Season.id == match.season_id).first()
+    if not season or not season.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Matchday operators can only control matches in the active season",
+        )

@@ -368,3 +368,28 @@ class TokenResponse(BaseModel):
     token_type: str = "bearer"
     username: str
     role: str
+
+
+UserRole = Literal["ADMIN", "MATCHDAY"]
+
+
+class AdminUserCreate(BaseModel):
+    username: str = Field(..., min_length=3, max_length=80)
+    password: str = Field(..., min_length=4, max_length=128)
+    role: UserRole = "MATCHDAY"
+    is_active: bool = True
+
+
+class AdminUserUpdate(BaseModel):
+    password: Optional[str] = Field(None, min_length=4, max_length=128)
+    role: Optional[UserRole] = None
+    is_active: Optional[bool] = None
+
+
+class AdminUserOut(BaseModel):
+    id: int
+    username: str
+    role: str
+    is_active: bool
+    created_at: datetime
+    model_config = ConfigDict(from_attributes=True)

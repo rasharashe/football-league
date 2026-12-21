@@ -17,10 +17,20 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid username or password",
         )
+    if not admin.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This account has been disabled by the administrator",
+        )
     token = create_access_token(admin.username, admin.role)
     return TokenResponse(access_token=token, username=admin.username, role=admin.role)
 
 
 @router.get("/me")
 def me(admin: AdminUser = Depends(get_current_admin)):
-    return {"id": admin.id, "username": admin.username, "role": admin.role}
+    return {
+        "id": admin.id,
+        "username": admin.username,
+        "role": admin.role,
+        "is_active": admin.is_active,
+    }

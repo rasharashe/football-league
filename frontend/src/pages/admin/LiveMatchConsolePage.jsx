@@ -17,7 +17,7 @@ const PHASES = [
 export function LiveMatchConsolePage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { adminUser, authChecked, triggerRefresh } = useLeague();
+  const { adminUser, isMatchdayUser, authChecked, seasons, triggerRefresh } = useLeague();
 
   const [match, setMatch] = useState(null);
   const [homeTeamFull, setHomeTeamFull] = useState(null);
@@ -122,16 +122,28 @@ export function LiveMatchConsolePage() {
     return <div className="p-8 text-center text-sm text-slate-400">Loading pitch-side console...</div>;
   }
 
+  const matchSeason = seasons.find((s) => s.id === match.season_id);
+  const blockedByInactiveSeason = isMatchdayUser && matchSeason && !matchSeason.is_active;
+
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between">
-        <Link to="/admin" className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 hover:text-white">
-          <ArrowLeft className="h-4 w-4" /> Back to Admin
+        <Link
+          to={isMatchdayUser ? '/matchday' : '/admin'}
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 hover:text-white"
+        >
+          <ArrowLeft className="h-4 w-4" /> {isMatchdayUser ? 'Back to Matchday' : 'Back to Admin'}
         </Link>
         <Link to={`/matches/${match.id}`} className="text-xs font-semibold text-emerald-400 hover:text-emerald-300">
           View Public Match Page →
         </Link>
       </div>
+
+      {blockedByInactiveSeason && (
+        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
+          This match belongs to an inactive season. Matchday operators can only control matches in the active season.
+        </div>
+      )}
 
       {error && (
         <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-300">
@@ -174,7 +186,7 @@ export function LiveMatchConsolePage() {
                 <button
                   key={ph.key}
                   type="button"
-                  disabled={busy}
+                  disabled={busy || blockedByInactiveSeason}
                   onClick={() => handlePhaseChange(ph.key)}
                   className={`rounded-xl px-3 py-2.5 text-xs font-bold transition flex items-center justify-center gap-1.5 ${
                     active
@@ -204,7 +216,7 @@ export function LiveMatchConsolePage() {
               <div className="grid grid-cols-3 gap-2">
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={busy || blockedByInactiveSeason}
                   onClick={() => openEventModal(side, 'GOAL')}
                   className="rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 py-2.5 px-2 text-xs font-bold text-emerald-300 flex items-center justify-center gap-1"
                 >
@@ -212,7 +224,7 @@ export function LiveMatchConsolePage() {
                 </button>
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={busy || blockedByInactiveSeason}
                   onClick={() => openEventModal(side, 'YELLOW_CARD')}
                   className="rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 py-2.5 px-2 text-xs font-bold text-amber-300 flex items-center justify-center gap-1"
                 >
@@ -220,7 +232,7 @@ export function LiveMatchConsolePage() {
                 </button>
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={busy || blockedByInactiveSeason}
                   onClick={() => openEventModal(side, 'RED_CARD')}
                   className="rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 py-2.5 px-2 text-xs font-bold text-rose-300 flex items-center justify-center gap-1"
                 >
@@ -269,7 +281,7 @@ export function LiveMatchConsolePage() {
                 </div>
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={busy || blockedByInactiveSeason}
                   onClick={() => handleUndoEvent(ev.id)}
                   className="inline-flex items-center gap-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 px-2.5 py-1.5 text-[11px] font-semibold text-rose-300 shrink-0"
                   title="Undo event"

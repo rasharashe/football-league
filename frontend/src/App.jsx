@@ -8,6 +8,7 @@ import { StandingsPage } from './pages/StandingsPage';
 import { TeamsPage } from './pages/TeamsPage';
 import { AdminLoginPage } from './pages/admin/AdminLoginPage';
 import { AdminDashboardPage } from './pages/admin/AdminDashboardPage';
+import { MatchdayConsolePage } from './pages/admin/MatchdayConsolePage';
 import { LiveMatchConsolePage } from './pages/admin/LiveMatchConsolePage';
 
 export default function App() {
@@ -24,6 +25,7 @@ export default function App() {
             <Route path="/teams/:id" element={<TeamsPage />} />
             <Route path="/admin/login" element={<AdminLoginPage />} />
             <Route path="/admin" element={<AdminDashboardPage />} />
+            <Route path="/matchday" element={<MatchdayConsolePage />} />
             <Route path="/admin/matches/:id/live" element={<LiveMatchConsolePage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

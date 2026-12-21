@@ -6,11 +6,13 @@ import {
   Check,
   Download,
   FileSpreadsheet,
+  KeyRound,
   LogOut,
   Pencil,
   Plus,
   Search,
   Settings,
+  ShieldCheck,
   Sparkles,
   Trash2,
   Trophy,
@@ -130,20 +132,34 @@ export function AdminDashboardPage() {
   const [copyPlayers, setCopyPlayers] = useState(true);
   const [importSourceSeasonId, setImportSourceSeasonId] = useState('');
 
+  // Users / Matchday Operators management state
+  const [usersList, setUsersList] = useState([]);
+  const [newUserForm, setNewUserForm] = useState({
+    username: '',
+    password: '',
+    role: 'MATCHDAY',
+  });
+  const [resetPwdUser, setResetPwdUser] = useState(null); // { id, username, password }
+
   useEffect(() => {
-    if (authChecked && !adminUser) {
+    if (!authChecked) return;
+    if (!adminUser) {
       navigate('/admin/login', { replace: true });
+    } else if (adminUser.role === 'MATCHDAY') {
+      navigate('/matchday', { replace: true });
     }
   }, [authChecked, adminUser, navigate]);
 
   const loadAdminData = useCallback(async () => {
-    if (!adminUser) return;
+    if (!adminUser || adminUser.role !== 'ADMIN') return;
     try {
-      const [gp, online] = await Promise.all([
+      const [gp, online, ul] = await Promise.all([
         api.get('/api/v1/admin/players'),
         api.get('/api/v1/admin/live-users').catch(() => null),
+        api.get('/api/v1/admin/users').catch(() => []),
       ]);
       setGlobalPlayers(gp);
+      setUsersList(ul);
       if (online) {
         setLiveUsers(online);
       }
@@ -696,7 +712,59 @@ export function AdminDashboardPage() {
     }
   }
 
-  if (!authChecked || !adminUser) {
+  async function handleCreateUser(e) {
+    e.preventDefault();
+    try {
+      await api.post('/api/v1/admin/users', {
+        username: newUserForm.username.trim(),
+        password: newUserForm.password,
+        role: newUserForm.role,
+        is_active: true,
+      });
+      setNewUserForm({ username: '', password: '', role: 'MATCHDAY' });
+      await loadAdminData();
+      notify('User account created');
+    } catch (err) {
+      setErrorMsg(err.message);
+    }
+  }
+
+  async function handleToggleUserActive(u) {
+    try {
+      await api.patch(`/api/v1/admin/users/${u.id}`, { is_active: !u.is_active });
+      await loadAdminData();
+      notify(`${u.username} ${u.is_active ? 'disabled' : 'enabled'}`);
+    } catch (err) {
+      setErrorMsg(err.message);
+    }
+  }
+
+  async function handleResetUserPassword(e) {
+    e.preventDefault();
+    if (!resetPwdUser) return;
+    try {
+      await api.patch(`/api/v1/admin/users/${resetPwdUser.id}`, {
+        password: resetPwdUser.password,
+      });
+      setResetPwdUser(null);
+      notify('Password updated');
+    } catch (err) {
+      setErrorMsg(err.message);
+    }
+  }
+
+  async function handleDeleteUser(u) {
+    if (!window.confirm(`Delete user "${u.username}"?`)) return;
+    try {
+      await api.delete(`/api/v1/admin/users/${u.id}`);
+      await loadAdminData();
+      notify(`Deleted user ${u.username}`);
+    } catch (err) {
+      setErrorMsg(err.message);
+    }
+  }
+
+  if (!authChecked || !adminUser || adminUser.role !== 'ADMIN') {
     return <div className="p-8 text-center text-sm text-slate-400">Checking admin access...</div>;
   }
 
@@ -716,6 +784,7 @@ export function AdminDashboardPage() {
     { key: 'players', label: 'Players & Import', icon: UserPlus },
     { key: 'table', label: 'Point Table', icon: Trophy },
     { key: 'sponsors', label: 'Sponsors', icon: Award },
+    { key: 'users', label: 'Users', icon: ShieldCheck },
     { key: 'settings', label: 'Seasons', icon: Settings },
   ];
 
@@ -795,7 +864,7 @@ export function AdminDashboardPage() {
         })}
       </div>
 
-      {!selectedSeasonId && tab !== 'settings' && tab !== 'players' && (
+      {!selectedSeasonId && tab !== 'settings' && tab !== 'players' && tab !== 'users' && (
         <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 flex flex-wrap items-center justify-between gap-3">
           <div className="text-xs text-amber-200">
             No season created yet. Create your first tournament season to add teams, schedules, and standings.
@@ -2359,6 +2428,184 @@ export function AdminDashboardPage() {
               </div>
             ))}
           </div>
+        </div>
+      )}
+
+      {/* TAB: USERS & MATCHDAY OPERATORS */}
+      {tab === 'users' && (
+        <div className="space-y-5">
+          <form
+            onSubmit={handleCreateUser}
+            className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 sm:p-5 space-y-3"
+          >
+            <div>
+              <h3 className="text-xs font-bold uppercase tracking-widest text-emerald-400 flex items-center gap-1.5">
+                <ShieldCheck className="h-4 w-4" /> Create Matchday Operator / Admin User
+              </h3>
+              <p className="text-[11px] text-slate-400 mt-1">
+                Matchday Operators can only control live scores, cards, and half status for matches in the <strong className="text-slate-200">active season</strong>. They cannot edit teams, squads, players, venues, times, sponsors, or point tables.
+              </p>
+            </div>
+            <div className="grid sm:grid-cols-4 gap-2">
+              <input
+                type="text"
+                required
+                minLength={3}
+                value={newUserForm.username}
+                onChange={(e) => setNewUserForm((f) => ({ ...f, username: e.target.value }))}
+                placeholder="Username (e.g. matchday1)"
+                className="rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-xs text-white"
+              />
+              <input
+                type="password"
+                required
+                minLength={4}
+                value={newUserForm.password}
+                onChange={(e) => setNewUserForm((f) => ({ ...f, password: e.target.value }))}
+                placeholder="Password (min 4 chars)"
+                className="rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-xs text-white"
+              />
+              <select
+                value={newUserForm.role}
+                onChange={(e) => setNewUserForm((f) => ({ ...f, role: e.target.value }))}
+                className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              >
+                <option value="MATCHDAY">Matchday Operator (Live Only)</option>
+                <option value="ADMIN">Full Admin</option>
+              </select>
+              <button
+                type="submit"
+                className="rounded-xl bg-emerald-500 hover:bg-emerald-400 px-4 py-2 text-xs font-bold text-slate-950 inline-flex items-center justify-center gap-1"
+              >
+                <Plus className="h-4 w-4" /> Create User
+              </button>
+            </div>
+          </form>
+
+          <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 sm:p-5 space-y-3">
+            <h3 className="text-xs font-bold uppercase tracking-widest text-slate-300">
+              Existing Accounts ({usersList.length})
+            </h3>
+            <div className="space-y-2">
+              {usersList.map((u) => {
+                const isSelf = u.username === adminUser.username;
+                return (
+                  <div
+                    key={u.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-3 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      <span className="font-bold text-white">{u.username}</span>
+                      {isSelf && (
+                        <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-300">
+                          You
+                        </span>
+                      )}
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                          u.role === 'ADMIN'
+                            ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30'
+                            : 'bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/30'
+                        }`}
+                      >
+                        {u.role === 'ADMIN' ? 'Full Admin' : 'Matchday Operator'}
+                      </span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                          u.is_active
+                            ? 'bg-teal-500/15 text-teal-300'
+                            : 'bg-rose-500/15 text-rose-300'
+                        }`}
+                      >
+                        {u.is_active ? 'Active' : 'Disabled'}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setResetPwdUser({ id: u.id, username: u.username, password: '' })}
+                        className="inline-flex items-center gap-1 rounded-lg bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 text-[11px] font-semibold text-slate-200"
+                      >
+                        <KeyRound className="h-3.5 w-3.5" /> Reset Password
+                      </button>
+                      {!isSelf && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleUserActive(u)}
+                            className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold ${
+                              u.is_active
+                                ? 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-300'
+                                : 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300'
+                            }`}
+                          >
+                            {u.is_active ? 'Disable' : 'Enable'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteUser(u)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 px-2.5 py-1.5 text-[11px] font-semibold text-rose-300"
+                            title="Delete user"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {resetPwdUser && (
+            <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+              <form
+                onSubmit={handleResetUserPassword}
+                className="w-full max-w-sm rounded-2xl border border-slate-700 bg-slate-900 p-5 space-y-4"
+              >
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold text-white">
+                    Reset Password — {resetPwdUser.username}
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setResetPwdUser(null)}
+                    className="text-slate-400 hover:text-white"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                <input
+                  type="password"
+                  required
+                  minLength={4}
+                  value={resetPwdUser.password}
+                  onChange={(e) =>
+                    setResetPwdUser((prev) => ({ ...prev, password: e.target.value }))
+                  }
+                  placeholder="Enter new password (min 4 chars)"
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-xs text-white"
+                />
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setResetPwdUser(null)}
+                    className="rounded-xl bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-300"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="rounded-xl bg-emerald-500 hover:bg-emerald-400 px-4 py-2 text-xs font-bold text-slate-950"
+                  >
+                    Update Password
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
         </div>
       )}
 

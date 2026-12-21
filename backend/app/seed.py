@@ -15,11 +15,14 @@ def seed_initial_data(db: Session) -> None:
             username=DEFAULT_ADMIN_USERNAME,
             password_hash=hash_password(DEFAULT_ADMIN_PASSWORD),
             role="ADMIN",
+            is_active=True,
         )
         db.add(admin)
     else:
         # Keep password synced with environment config on startup
         admin.password_hash = hash_password(DEFAULT_ADMIN_PASSWORD)
+        admin.role = "ADMIN"
+        admin.is_active = True
     db.commit()
 
 

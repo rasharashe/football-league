@@ -5,18 +5,18 @@ import { LeagueLogo } from './ClubCrest';
 import { SponsorsSection } from './SponsorsSection';
 
 export function Layout({ children }) {
-  const { seasons, selectedSeason, setSelectedSeasonId, sponsors, wsConnected, adminUser } = useLeague();
+  const { seasons, selectedSeason, setSelectedSeasonId, sponsors, wsConnected, adminUser, isMatchdayUser } = useLeague();
   const location = useLocation();
-  const isAdminRoute = location.pathname.startsWith('/admin');
+  const isAdminRoute = location.pathname.startsWith('/admin') || location.pathname.startsWith('/matchday');
 
-  // Navigation items: Matches, Point Table, Teams + discrete Login/Admin button for mobile/desktop
+  // Navigation items: Matches, Point Table, Teams + discrete Login/Matchday/Admin button
   const navItems = [
     { to: '/', label: 'Matches', icon: CalendarDays, end: true },
     { to: '/standings', label: 'Point Table', icon: Trophy },
     { to: '/teams', label: 'Teams', icon: Users },
     {
-      to: adminUser ? '/admin' : '/admin/login',
-      label: adminUser ? 'Admin' : 'Login',
+      to: adminUser ? (isMatchdayUser ? '/matchday' : '/admin') : '/admin/login',
+      label: adminUser ? (isMatchdayUser ? 'Matchday' : 'Admin') : 'Login',
       icon: adminUser ? ShieldCheck : LogIn,
     },
   ];

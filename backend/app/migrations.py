@@ -14,6 +14,14 @@ def run_startup_migrations(engine: Engine) -> None:
             if "group_name" not in team_cols:
                 conn.execute(text("ALTER TABLE teams ADD COLUMN group_name VARCHAR(40) NOT NULL DEFAULT 'Group A'"))
 
+        if "admin_users" in table_names:
+            admin_cols = {c["name"] for c in inspector.get_columns("admin_users")}
+            if "is_active" not in admin_cols:
+                if is_postgres:
+                    conn.execute(text("ALTER TABLE admin_users ADD COLUMN is_active BOOLEAN NOT NULL DEFAULT TRUE"))
+                else:
+                    conn.execute(text("ALTER TABLE admin_users ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1"))
+
         if "matches" in table_names:
             match_cols = {c["name"] for c in inspector.get_columns("matches")}
             if "stage" not in match_cols:
