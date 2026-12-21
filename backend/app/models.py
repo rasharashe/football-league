@@ -114,6 +114,8 @@ class Match(Base):
     status = Column(String(20), nullable=False, default="SCHEDULED", index=True)
     home_score = Column(Integer, nullable=False, default=0)
     away_score = Column(Integer, nullable=False, default=0)
+    home_penalties = Column(Integer, nullable=False, default=0)
+    away_penalties = Column(Integer, nullable=False, default=0)
     half_started_at = Column(DateTime(timezone=True), nullable=True)
     notes = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)

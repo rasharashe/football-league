@@ -32,6 +32,32 @@ def format_title_case(value: Optional[str]) -> str:
     return " ".join(out)
 
 
+def get_knockout_winner_id(match: Match) -> Optional[int]:
+    """Return winning team ID for a knockout match (or None if tied / not resolved)."""
+    if match.home_score > match.away_score:
+        return match.home_team_id
+    if match.away_score > match.home_score:
+        return match.away_team_id
+    home_pen = int(getattr(match, "home_penalties", 0) or 0)
+    away_pen = int(getattr(match, "away_penalties", 0) or 0)
+    if home_pen > away_pen:
+        return match.home_team_id
+    if away_pen > home_pen:
+        return match.away_team_id
+    return None
+
+
+def compute_match_numbers(db: Session, season_id: int) -> Dict[int, int]:
+    """Return mapping of match_id -> sequential tournament Match # (1, 2, 3, ...)."""
+    rows = (
+        db.query(Match.id)
+        .filter(Match.season_id == season_id)
+        .order_by(Match.kickoff_at.asc(), Match.id.asc())
+        .all()
+    )
+    return {row[0]: idx for idx, row in enumerate(rows, start=1)}
+
+
 def recalculate_match_score(db: Session, match: Match) -> None:
     events = db.query(MatchEvent).filter(MatchEvent.match_id == match.id).all()
     home_score = 0
@@ -49,6 +75,10 @@ def recalculate_match_score(db: Session, match: Match) -> None:
                 home_score += 1
     match.home_score = home_score
     match.away_score = away_score
+    # Clear stale penalty shootout score if regular score is no longer tied
+    if home_score != away_score:
+        match.home_penalties = 0
+        match.away_penalties = 0
 
 
 def extract_upload_filename(url: Optional[str]) -> Optional[str]:
@@ -125,8 +155,13 @@ def cleanup_unused_uploads(
     return deleted_count
 
 
-def serialize_match(match: Match, db: Optional[Session] = None) -> MatchOut:
+def serialize_match(
+    match: Match,
+    db: Optional[Session] = None,
+    match_number: Optional[int] = None,
+) -> MatchOut:
     jersey_map: Dict[Tuple[int, int], Optional[int]] = {}
+    resolved_number = match_number
     if db is not None:
         roster_rows = (
             db.query(TeamPlayer.team_id, TeamPlayer.player_id, TeamPlayer.jersey_number)
@@ -134,6 +169,15 @@ def serialize_match(match: Match, db: Optional[Session] = None) -> MatchOut:
             .all()
         )
         jersey_map = {(t_id, p_id): j for t_id, p_id, j in roster_rows}
+        if resolved_number is None:
+            resolved_number = compute_match_numbers(db, match.season_id).get(match.id)
+
+    home_pen = int(getattr(match, "home_penalties", 0) or 0)
+    away_pen = int(getattr(match, "away_penalties", 0) or 0)
+    stage = match.stage or "GROUP"
+    winner_team_id = None
+    if match.status == "FULL_TIME" and stage in {"SEMI_FINAL", "FINAL"}:
+        winner_team_id = get_knockout_winner_id(match)
 
     event_list: List[MatchEventOut] = []
     for ev in sorted(match.events, key=lambda e: (e.minute or 0, e.id)):
@@ -156,6 +200,7 @@ def serialize_match(match: Match, db: Optional[Session] = None) -> MatchOut:
     return MatchOut(
         id=match.id,
         season_id=match.season_id,
+        match_number=resolved_number,
         home_team=TeamSummaryOut.model_validate(
             {
                 "id": match.home_team.id,
@@ -181,13 +226,16 @@ def serialize_match(match: Match, db: Optional[Session] = None) -> MatchOut:
             }
         ),
         matchday=match.matchday,
-        stage=match.stage or "GROUP",
+        stage=stage,
         venue=match.venue,
         kickoff_at=match.kickoff_at,
         time_tba=bool(getattr(match, "time_tba", False)),
         status=match.status,
         home_score=match.home_score,
         away_score=match.away_score,
+        home_penalties=home_pen,
+        away_penalties=away_pen,
+        winner_team_id=winner_team_id,
         half_started_at=match.half_started_at,
         notes=match.notes,
         events=event_list,

@@ -4,6 +4,7 @@ import { ArrowLeft, Calendar, MapPin } from 'lucide-react';
 import { api } from '../api';
 import { useLeague } from '../context/LeagueContext';
 import { TeamCrest } from '../components/ClubCrest';
+import { ChampionsCard } from '../components/ChampionsCard';
 import { StatusBadge, isLiveStatus } from '../components/StatusBadge';
 
 export function MatchDetailPage() {
@@ -52,6 +53,16 @@ export function MatchDetailPage() {
   const live = isLiveStatus(match.status);
   const firstHalfEvents = (match.events || []).filter((e) => e.half === 'FIRST_HALF');
   const secondHalfEvents = (match.events || []).filter((e) => e.half === 'SECOND_HALF');
+  const displayNum = match.match_number ?? match.matchday;
+  const stageBadge =
+    match.stage === 'SEMI_FINAL' ? 'Semi-Final' : match.stage === 'FINAL' ? 'Final' : null;
+  const hasShootout = (match.home_penalties || 0) > 0 || (match.away_penalties || 0) > 0;
+  const shootoutWinnerName =
+    hasShootout && match.winner_team_id
+      ? match.winner_team_id === match.home_team.id
+        ? match.home_team.name
+        : match.away_team.name
+      : null;
 
   const renderEventRow = (ev) => {
     const isHome = ev.team_id === match.home_team.id;
@@ -97,6 +108,11 @@ export function MatchDetailPage() {
         <ArrowLeft className="h-4 w-4" /> Back to Matches
       </Link>
 
+      {/* Champions Banner on Final Match Detail */}
+      {match.stage === 'FINAL' && match.status === 'FULL_TIME' && match.winner_team_id && (
+        <ChampionsCard finalMatch={match} compact />
+      )}
+
       {/* Match Hero Scoreboard */}
       <section
         className={`rounded-2xl border p-5 sm:p-6 ${
@@ -107,7 +123,12 @@ export function MatchDetailPage() {
       >
         <div className="flex flex-wrap items-center justify-between gap-2 mb-5 text-xs text-slate-400">
           <div className="flex items-center gap-3">
-            <span className="font-semibold text-slate-200">Matchday {match.matchday}</span>
+            {stageBadge && (
+              <span className="rounded-md bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-300 ring-1 ring-amber-500/30">
+                {stageBadge}
+              </span>
+            )}
+            <span className="font-semibold text-slate-200">Match {displayNum}</span>
             <span className="inline-flex items-center gap-1">
               <Calendar className="h-3.5 w-3.5" />
               {match.time_tba
@@ -137,9 +158,16 @@ export function MatchDetailPage() {
             {match.status === 'SCHEDULED' ? (
               <span className="text-lg font-bold text-slate-400">VS</span>
             ) : (
-              <div className="score-num text-4xl sm:text-5xl font-black text-white tracking-tight">
-                {match.home_score} <span className="text-slate-600">:</span> {match.away_score}
-              </div>
+              <>
+                <div className="score-num text-4xl sm:text-5xl font-black text-white tracking-tight">
+                  {match.home_score} <span className="text-slate-600">:</span> {match.away_score}
+                </div>
+                {hasShootout && (
+                  <div className="text-xs font-bold text-amber-300 score-num mt-1">
+                    Penalties: {match.home_penalties} - {match.away_penalties}
+                  </div>
+                )}
+              </>
             )}
           </div>
 
@@ -151,6 +179,12 @@ export function MatchDetailPage() {
             <span className="text-[11px] text-slate-400">Manager: {match.away_team.manager_name || 'TBA'}</span>
           </Link>
         </div>
+
+        {shootoutWinnerName && (
+          <div className="mt-4 text-center text-xs font-bold text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-xl py-2 px-3">
+            {shootoutWinnerName} won on penalty shootout ({match.home_penalties} - {match.away_penalties})
+          </div>
+        )}
       </section>
 
       {/* Match Events Timeline by Half */}

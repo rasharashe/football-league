@@ -107,12 +107,16 @@ def require_matchday_access(user: AdminUser = Depends(get_current_admin)) -> Adm
     return user
 
 
-def ensure_can_control_match(user: AdminUser, match: Match, db: Session) -> None:
+def ensure_can_control_season(user: AdminUser, season_id: int, db: Session) -> None:
     if user.role == ROLE_ADMIN:
         return
-    season = db.query(Season).filter(Season.id == match.season_id).first()
+    season = db.query(Season).filter(Season.id == season_id).first()
     if not season or not season.is_active:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Matchday operators can only control matches in the active season",
         )
+
+
+def ensure_can_control_match(user: AdminUser, match: Match, db: Session) -> None:
+    ensure_can_control_season(user, match.season_id, db)

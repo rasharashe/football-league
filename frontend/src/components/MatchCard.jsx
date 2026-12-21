@@ -37,6 +37,14 @@ export function MatchCard({ match, adminLink = false }) {
 
   const targetUrl = adminLink ? `/admin/matches/${match.id}/live` : `/matches/${match.id}`;
   const stLabel = stageLabel(match.stage);
+  const displayNum = match.match_number ?? match.matchday;
+  const hasShootout = (match.home_penalties || 0) > 0 || (match.away_penalties || 0) > 0;
+  const shootoutWinnerName =
+    hasShootout && match.winner_team_id
+      ? match.winner_team_id === match.home_team.id
+        ? match.home_team.name
+        : match.away_team.name
+      : null;
 
   return (
     <Link
@@ -51,11 +59,14 @@ export function MatchCard({ match, adminLink = false }) {
       <div className="flex items-center justify-between gap-2 mb-3">
         <div className="flex items-center gap-1.5 text-xs text-slate-400 min-w-0 truncate">
           {stLabel ? (
-            <span className="rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold uppercase text-amber-300 ring-1 ring-amber-500/30 shrink-0">
-              {stLabel}
-            </span>
+            <>
+              <span className="rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold uppercase text-amber-300 ring-1 ring-amber-500/30 shrink-0">
+                {stLabel}
+              </span>
+              <span className="font-semibold text-slate-300 shrink-0">#{displayNum}</span>
+            </>
           ) : (
-            <span className="font-semibold text-slate-300 shrink-0">MD {match.matchday}</span>
+            <span className="font-semibold text-slate-300 shrink-0">Match {displayNum}</span>
           )}
           <span>•</span>
           <span className="truncate">{dateStr}</span>
@@ -76,9 +87,16 @@ export function MatchCard({ match, adminLink = false }) {
           {match.status === 'SCHEDULED' ? (
             <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">VS</span>
           ) : (
-            <div className="score-num text-2xl sm:text-3xl font-black tracking-tight text-white">
-              {match.home_score} <span className="text-slate-600">-</span> {match.away_score}
-            </div>
+            <>
+              <div className="score-num text-2xl sm:text-3xl font-black tracking-tight text-white">
+                {match.home_score} <span className="text-slate-600">-</span> {match.away_score}
+              </div>
+              {hasShootout && (
+                <div className="text-[10px] font-bold text-amber-300 score-num mt-0.5">
+                  Pen: {match.home_penalties} - {match.away_penalties}
+                </div>
+              )}
+            </>
           )}
         </div>
 
@@ -89,6 +107,13 @@ export function MatchCard({ match, adminLink = false }) {
           </span>
         </div>
       </div>
+
+      {/* Shootout Winner Badge */}
+      {shootoutWinnerName && (
+        <div className="mt-2.5 text-center text-[11px] font-bold text-amber-300 bg-amber-500/10 border border-amber-500/25 rounded-lg py-1 px-2">
+          {shootoutWinnerName} won on penalties
+        </div>
+      )}
 
       {/* For live matches: Show full goal scorers and card events right on the card */}
       {live && (goals.length > 0 || cards.length > 0) && (

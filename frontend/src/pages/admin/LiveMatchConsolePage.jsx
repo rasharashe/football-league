@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, Plus, Trash2, X } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Minus, Plus, RotateCcw, Trash2, X } from 'lucide-react';
 import { api } from '../../api';
 import { useLeague } from '../../context/LeagueContext';
 import { TeamCrest } from '../../components/ClubCrest';
@@ -118,12 +118,66 @@ export function LiveMatchConsolePage() {
     }
   }
 
+  async function handleShootoutAdjust(homeDelta, awayDelta) {
+    if (!match) return;
+    const nextHome = Math.max(0, (match.home_penalties || 0) + homeDelta);
+    const nextAway = Math.max(0, (match.away_penalties || 0) + awayDelta);
+    setBusy(true);
+    setError('');
+    try {
+      const updated = await api.patch(`/api/v1/admin/matches/${id}/shootout`, {
+        home_penalties: nextHome,
+        away_penalties: nextAway,
+      });
+      setMatch(updated);
+      triggerRefresh();
+    } catch (err) {
+      setError(err.message || 'Failed to update penalty shootout');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleShootoutReset() {
+    setBusy(true);
+    setError('');
+    try {
+      const updated = await api.patch(`/api/v1/admin/matches/${id}/shootout`, {
+        home_penalties: 0,
+        away_penalties: 0,
+      });
+      setMatch(updated);
+      triggerRefresh();
+    } catch (err) {
+      setError(err.message || 'Failed to reset shootout');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (loading || !match) {
     return <div className="p-8 text-center text-sm text-slate-400">Loading pitch-side console...</div>;
   }
 
   const matchSeason = seasons.find((s) => s.id === match.season_id);
   const blockedByInactiveSeason = isMatchdayUser && matchSeason && !matchSeason.is_active;
+  const displayNum = match.match_number ?? match.matchday;
+  const stageLabel =
+    match.stage === 'SEMI_FINAL' ? 'Semi-Final' : match.stage === 'FINAL' ? 'Final' : null;
+  const isKnockout = match.stage === 'SEMI_FINAL' || match.stage === 'FINAL';
+  const homePen = match.home_penalties || 0;
+  const awayPen = match.away_penalties || 0;
+  const showShootoutPanel =
+    isKnockout &&
+    ((match.home_score === match.away_score && match.status !== 'SCHEDULED') ||
+      homePen > 0 ||
+      awayPen > 0);
+  const penLeaderName =
+    homePen > awayPen
+      ? match.home_team.name
+      : awayPen > homePen
+      ? match.away_team.name
+      : null;
 
   return (
     <div className="space-y-5">
@@ -155,7 +209,8 @@ export function LiveMatchConsolePage() {
       <section className="rounded-2xl border border-slate-800 bg-slate-900 p-4 sm:p-5 space-y-5">
         <div className="flex items-center justify-between">
           <span className="text-xs font-bold uppercase tracking-wider text-emerald-400">
-            Pitch-Side Live Console • MD {match.matchday}
+            Pitch-Side Live Console • Match {displayNum}
+            {stageLabel ? ` • ${stageLabel}` : ''}
           </span>
           <StatusBadge status={match.status} kickoffAt={match.kickoff_at} />
         </div>
@@ -165,8 +220,15 @@ export function LiveMatchConsolePage() {
             <TeamCrest team={match.home_team} size="md" />
             <span className="font-bold text-sm text-white">{match.home_team.name}</span>
           </div>
-          <div className="px-4 py-2 rounded-2xl bg-slate-950 ring-1 ring-slate-800 score-num text-3xl sm:text-4xl font-black text-white">
-            {match.home_score} - {match.away_score}
+          <div className="px-4 py-2 rounded-2xl bg-slate-950 ring-1 ring-slate-800 text-center">
+            <div className="score-num text-3xl sm:text-4xl font-black text-white">
+              {match.home_score} - {match.away_score}
+            </div>
+            {(homePen > 0 || awayPen > 0) && (
+              <div className="text-xs font-bold text-amber-300 score-num mt-0.5">
+                Pen: {homePen} - {awayPen}
+              </div>
+            )}
           </div>
           <div className="flex flex-col items-center text-center gap-1.5">
             <TeamCrest team={match.away_team} size="md" />
@@ -201,6 +263,80 @@ export function LiveMatchConsolePage() {
             })}
           </div>
         </div>
+
+        {/* Penalty Shootout Controls (Knockout Drawn Matches Only) */}
+        {showShootoutPanel && (
+          <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-xs font-bold uppercase tracking-wider text-amber-300">
+                  Penalty Shootout
+                </div>
+                <p className="text-[11px] text-amber-100/80">
+                  No fixed shot limit — just add each scored penalty. Higher score wins.
+                </p>
+              </div>
+              {(homePen > 0 || awayPen > 0) && (
+                <button
+                  type="button"
+                  disabled={busy || blockedByInactiveSeason}
+                  onClick={handleShootoutReset}
+                  className="inline-flex items-center gap-1 rounded-lg bg-slate-900/80 hover:bg-slate-800 px-2.5 py-1.5 text-[11px] font-semibold text-slate-300"
+                >
+                  <RotateCcw className="h-3 w-3" /> Reset
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              {[
+                { side: 'home', team: match.home_team, score: homePen, delta: [1, 0], minus: [-1, 0] },
+                { side: 'away', team: match.away_team, score: awayPen, delta: [0, 1], minus: [0, -1] },
+              ].map(({ side, team, score, delta, minus }) => (
+                <div
+                  key={side}
+                  className="rounded-xl bg-slate-950/90 border border-amber-500/25 p-3 flex flex-col items-center gap-2 text-center"
+                >
+                  <span className="text-[11px] font-bold text-white truncate max-w-full">
+                    {team.name}
+                  </span>
+                  <div className="score-num text-3xl font-black text-amber-300">{score}</div>
+                  <div className="flex items-center gap-2 w-full">
+                    <button
+                      type="button"
+                      disabled={busy || blockedByInactiveSeason || score === 0}
+                      onClick={() => handleShootoutAdjust(minus[0], minus[1])}
+                      className="rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 px-2.5 py-2 text-xs font-bold text-slate-200"
+                      title="Remove shootout goal"
+                    >
+                      <Minus className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy || blockedByInactiveSeason}
+                      onClick={() => handleShootoutAdjust(delta[0], delta[1])}
+                      className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:opacity-50 py-2 text-xs font-bold text-slate-950"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Goal
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="text-center text-xs font-bold">
+              {penLeaderName ? (
+                <span className="text-emerald-300">
+                  Shootout {match.status === 'FULL_TIME' ? 'Winner' : 'Leader'}: {penLeaderName} ({homePen} - {awayPen})
+                </span>
+              ) : (
+                <span className="text-amber-200/80">
+                  Shootout tied — add shootout goals until one team leads.
+                </span>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Quick Team Event Buttons */}
         <div className="grid sm:grid-cols-2 gap-4 pt-2 border-t border-slate-800">

@@ -249,9 +249,15 @@ class MatchPhaseUpdate(BaseModel):
     status: MatchStatus
 
 
+class MatchShootoutUpdate(BaseModel):
+    home_penalties: int = Field(..., ge=0, le=99)
+    away_penalties: int = Field(..., ge=0, le=99)
+
+
 class MatchOut(BaseModel):
     id: int
     season_id: int
+    match_number: Optional[int] = None
     home_team: TeamSummaryOut
     away_team: TeamSummaryOut
     matchday: int
@@ -262,6 +268,9 @@ class MatchOut(BaseModel):
     status: str
     home_score: int
     away_score: int
+    home_penalties: int = 0
+    away_penalties: int = 0
+    winner_team_id: Optional[int] = None
     half_started_at: Optional[datetime] = None
     notes: Optional[str] = None
     events: List[MatchEventOut] = []

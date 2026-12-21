@@ -293,6 +293,17 @@ export function AdminDashboardPage() {
     }
   }
 
+  async function handleGenerateFinal() {
+    try {
+      await api.post(`/api/v1/admin/seasons/${selectedSeasonId}/generate-final`, {});
+      await loadAdminData();
+      triggerRefresh();
+      notify('Final match generated!');
+    } catch (err) {
+      setErrorMsg(err.message);
+    }
+  }
+
   async function handleDeleteTeam(teamId) {
     if (!confirm('Delete this team and its season roster/matches?')) return;
     try {
@@ -1072,22 +1083,81 @@ export function AdminDashboardPage() {
             </div>
           </form>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/80 p-4">
-            <div>
-              <div className="text-xs font-bold text-teal-300">Knockout Stage Shortcut</div>
-              <div className="text-[11px] text-slate-300">
-                Auto-pair Group A #1 vs Group B #2 and Group B #1 vs Group A #2 into Semi-Finals.
+          {(() => {
+            const groupMatches = matches.filter((m) => m.stage === 'GROUP');
+            const completedGroups = groupMatches.filter((m) => m.status === 'FULL_TIME').length;
+            const allGroupFullTime =
+              groupMatches.length > 0 && completedGroups === groupMatches.length;
+            const semiFinals = matches.filter((m) => m.stage === 'SEMI_FINAL');
+            const finalMatches = matches.filter((m) => m.stage === 'FINAL');
+            const allSemiFullTime =
+              semiFinals.length >= 2 &&
+              semiFinals.slice(0, 2).every((m) => m.status === 'FULL_TIME');
+            const unresolvedSfs = semiFinals
+              .slice(0, 2)
+              .filter((m) => m.status === 'FULL_TIME' && !m.winner_team_id);
+            const canGenerateSemi = allGroupFullTime && semiFinals.length < 2;
+            const canGenerateFinal =
+              allSemiFullTime && unresolvedSfs.length === 0 && finalMatches.length === 0;
+
+            if (semiFinals.length >= 2 && finalMatches.length >= 1) {
+              return null;
+            }
+
+            return (
+              <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 space-y-3">
+                {semiFinals.length < 2 && (
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="text-xs font-bold text-teal-300">Knockout Stage — Semi-Finals</div>
+                      <div className="text-[11px] text-slate-300">
+                        {allGroupFullTime
+                          ? 'All group matches are Full Time. Auto-pair Group A #1 vs Group B #2 and Group B #1 vs Group A #2.'
+                          : groupMatches.length === 0
+                          ? 'Create group stage matches first.'
+                          : `Group stage progress: ${completedGroups}/${groupMatches.length} matches Full Time. Finish all group matches to unlock Semi-Finals.`}
+                      </div>
+                    </div>
+                    {canGenerateSemi && (
+                      <button
+                        type="button"
+                        disabled={!selectedSeasonId}
+                        onClick={handleGenerateSemiFinals}
+                        className="rounded-xl bg-teal-400 hover:bg-teal-300 disabled:opacity-50 px-3.5 py-2 text-xs font-bold text-[#082038]"
+                      >
+                        Generate Semi-Finals
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {semiFinals.length >= 2 && finalMatches.length === 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="text-xs font-bold text-amber-300">Knockout Stage — Final</div>
+                      <div className="text-[11px] text-slate-300">
+                        {canGenerateFinal
+                          ? 'Both Semi-Finals are Full Time with winners decided. Ready to generate the Final!'
+                          : allSemiFullTime && unresolvedSfs.length > 0
+                          ? `Record the penalty shootout result for drawn Semi-Final (${unresolvedSfs.map((m) => `Match ${m.match_number ?? m.matchday}`).join(', ')}) before generating the Final.`
+                          : `Semi-Finals completed: ${semiFinals.slice(0, 2).filter((m) => m.status === 'FULL_TIME').length}/2.`}
+                      </div>
+                    </div>
+                    {canGenerateFinal && (
+                      <button
+                        type="button"
+                        disabled={!selectedSeasonId}
+                        onClick={handleGenerateFinal}
+                        className="rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 px-3.5 py-2 text-xs font-bold text-slate-950"
+                      >
+                        Generate Final
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
-            </div>
-            <button
-              type="button"
-              disabled={!selectedSeasonId}
-              onClick={handleGenerateSemiFinals}
-              className="rounded-xl bg-teal-400 hover:bg-teal-300 disabled:opacity-50 px-3.5 py-2 text-xs font-bold text-[#082038]"
-            >
-              Generate Semi-Finals
-            </button>
-          </div>
+            );
+          })()}
 
           <div className="space-y-3">
             <h3 className="text-xs font-bold uppercase tracking-widest text-slate-300">

@@ -6,7 +6,13 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session, joinedload
 
 from ..database import get_db
-from ..helpers import format_title_case, get_match_with_relations, serialize_match, serialize_team
+from ..helpers import (
+    compute_match_numbers,
+    format_title_case,
+    get_match_with_relations,
+    serialize_match,
+    serialize_team,
+)
 from ..models import Match, MatchEvent, Season, Sponsor, Team, TeamPlayer
 from ..schemas import (
     GroupStandingsOut,
@@ -63,6 +69,7 @@ def list_season_matches(
         query = query.filter(Match.status == status)
 
     matches = query.order_by(Match.kickoff_at.asc(), Match.id.asc()).all()
+    match_numbers = compute_match_numbers(db, season_id)
 
     if today:
         now_local = datetime.now().date()
@@ -74,7 +81,11 @@ def list_season_matches(
                 filtered.append(m)
         matches = filtered
 
-    return [serialize_match(m, db) for m in matches if m.home_team and m.away_team]
+    return [
+        serialize_match(m, db, match_number=match_numbers.get(m.id))
+        for m in matches
+        if m.home_team and m.away_team
+    ]
 
 
 @router.get("/matches/{match_id}", response_model=MatchOut)

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { CalendarDays, LogOut, ShieldCheck } from 'lucide-react';
+import { CalendarDays, Check, LogOut, ShieldCheck, Trophy } from 'lucide-react';
 import { api } from '../../api';
 import { useLeague } from '../../context/LeagueContext';
 import { MatchCard } from '../../components/MatchCard';
@@ -9,12 +9,14 @@ const LIVE_STATUSES = new Set(['FIRST_HALF', 'HALF_TIME', 'SECOND_HALF']);
 
 export function MatchdayConsolePage() {
   const navigate = useNavigate();
-  const { adminUser, authChecked, logout, liveTick } = useLeague();
+  const { adminUser, authChecked, logout, liveTick, triggerRefresh } = useLeague();
 
   const [activeSeason, setActiveSeason] = useState(null);
   const [matches, setMatches] = useState([]);
   const [filter, setFilter] = useState('ALL'); // ALL | LIVE | UPCOMING | FULL_TIME
   const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [statusMsg, setStatusMsg] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -47,6 +49,64 @@ export function MatchdayConsolePage() {
   useEffect(() => {
     loadActiveMatches();
   }, [loadActiveMatches, liveTick]);
+
+  function notify(msg) {
+    setError('');
+    setStatusMsg(msg);
+    setTimeout(() => setStatusMsg(''), 4000);
+  }
+
+  async function handleGenerateSemiFinals() {
+    if (!activeSeason?.id) return;
+    setBusy(true);
+    try {
+      await api.post(`/api/v1/admin/seasons/${activeSeason.id}/generate-semifinals`, {});
+      await loadActiveMatches();
+      triggerRefresh();
+      notify('Semi-Finals generated!');
+    } catch (e) {
+      setError(e.message || 'Failed to generate Semi-Finals');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleGenerateFinal() {
+    if (!activeSeason?.id) return;
+    setBusy(true);
+    try {
+      await api.post(`/api/v1/admin/seasons/${activeSeason.id}/generate-final`, {});
+      await loadActiveMatches();
+      triggerRefresh();
+      notify('Final match generated!');
+    } catch (e) {
+      setError(e.message || 'Failed to generate Final');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const groupMatches = useMemo(() => matches.filter((m) => m.stage === 'GROUP'), [matches]);
+  const completedGroupCount = useMemo(
+    () => groupMatches.filter((m) => m.status === 'FULL_TIME').length,
+    [groupMatches]
+  );
+  const allGroupFullTime = groupMatches.length > 0 && completedGroupCount === groupMatches.length;
+
+  const semiFinals = useMemo(() => matches.filter((m) => m.stage === 'SEMI_FINAL'), [matches]);
+  const finalMatches = useMemo(() => matches.filter((m) => m.stage === 'FINAL'), [matches]);
+  const allSemiFullTime =
+    semiFinals.length >= 2 && semiFinals.slice(0, 2).every((m) => m.status === 'FULL_TIME');
+  const unresolvedSemiFinals = semiFinals
+    .slice(0, 2)
+    .filter((m) => m.status === 'FULL_TIME' && !m.winner_team_id);
+  const canGenerateSemiFinals = allGroupFullTime && semiFinals.length < 2;
+  const canGenerateFinal =
+    allSemiFullTime && unresolvedSemiFinals.length === 0 && finalMatches.length === 0;
+
+  const showKnockoutCard =
+    activeSeason &&
+    (semiFinals.length < 2 || (semiFinals.length >= 2 && finalMatches.length === 0));
 
   const orderedMatches = useMemo(() => {
     const rank = (status) => {
@@ -92,7 +152,7 @@ export function MatchdayConsolePage() {
             </span>
           </div>
           <p className="text-xs text-slate-400">
-            Signed in as <span className="text-emerald-400 font-semibold">{adminUser.username}</span> • Active season matches only (scores, cards &amp; half status)
+            Signed in as <span className="text-emerald-400 font-semibold">{adminUser.username}</span> • Active season matches only (scores, cards, shootout &amp; half status)
           </p>
         </div>
 
@@ -118,9 +178,73 @@ export function MatchdayConsolePage() {
         </div>
       </div>
 
+      {statusMsg && (
+        <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-300 flex items-center gap-2">
+          <Check className="h-4 w-4" /> {statusMsg}
+        </div>
+      )}
       {error && (
         <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
           {error}
+        </div>
+      )}
+
+      {/* Knockout Progression Actions */}
+      {showKnockoutCard && (
+        <div className="rounded-2xl border border-[#097379]/40 bg-[#082038]/60 p-4 space-y-3">
+          {semiFinals.length < 2 && (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-xs font-bold text-teal-300 flex items-center gap-1.5">
+                  <Trophy className="h-4 w-4" /> Semi-Finals
+                </div>
+                <div className="text-[11px] text-slate-300 mt-0.5">
+                  {allGroupFullTime
+                    ? 'All group matches are Full Time. Ready to pair Group A #1 vs Group B #2 and Group B #1 vs Group A #2.'
+                    : groupMatches.length === 0
+                    ? 'Waiting for group stage fixtures.'
+                    : `Group stage progress: ${completedGroupCount}/${groupMatches.length} matches Full Time.`}
+                </div>
+              </div>
+              {canGenerateSemiFinals && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleGenerateSemiFinals}
+                  className="rounded-xl bg-teal-400 hover:bg-teal-300 disabled:opacity-50 px-3.5 py-2 text-xs font-bold text-[#082038]"
+                >
+                  Generate Semi-Finals
+                </button>
+              )}
+            </div>
+          )}
+
+          {semiFinals.length >= 2 && finalMatches.length === 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+                  <Trophy className="h-4 w-4" /> Final Match
+                </div>
+                <div className="text-[11px] text-slate-300 mt-0.5">
+                  {canGenerateFinal
+                    ? 'Both Semi-Finals are complete. Ready to generate the Final!'
+                    : allSemiFullTime && unresolvedSemiFinals.length > 0
+                    ? `Drawn Semi-Final needs penalty shootout score (${unresolvedSemiFinals.map((m) => `Match ${m.match_number ?? m.matchday}`).join(', ')}).`
+                    : `Semi-Finals completed: ${semiFinals.slice(0, 2).filter((m) => m.status === 'FULL_TIME').length}/2.`}
+                </div>
+              </div>
+              {canGenerateFinal && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleGenerateFinal}
+                  className="rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 px-3.5 py-2 text-xs font-bold text-slate-950"
+                >
+                  Generate Final
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -153,7 +277,7 @@ export function MatchdayConsolePage() {
         ))}
       </div>
 
-      {/* Matches List (Read-only schedule + Open Live Console button) */}
+      {/* Matches List (Read-only schedule + Open Live Console) */}
       {loading ? (
         <div className="p-8 text-center text-sm text-slate-400">Loading active season matches...</div>
       ) : filteredMatches.length === 0 ? (

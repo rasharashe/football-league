@@ -5,6 +5,7 @@ import { api } from '../api';
 import { useLeague } from '../context/LeagueContext';
 import { TeamCrest } from '../components/ClubCrest';
 import { MatchCard } from '../components/MatchCard';
+import { ChampionsCard, findDecidedFinal } from '../components/ChampionsCard';
 
 export function StandingsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -99,6 +100,14 @@ export function StandingsPage() {
         </div>
       ) : tab === 'table' ? (
         <>
+          {/* Champions Card on Standings Page when Final is decided */}
+          {findDecidedFinal(knockoutMatches) && (
+            <ChampionsCard
+              finalMatch={findDecidedFinal(knockoutMatches)}
+              seasonName={selectedSeason?.name}
+            />
+          )}
+
           {groups.length === 0 ? (
             <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-8 text-center text-xs text-slate-400">
               No teams registered yet in this season.

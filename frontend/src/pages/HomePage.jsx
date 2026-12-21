@@ -4,6 +4,7 @@ import { Calendar, CalendarDays, ChevronRight, Flame, Award, Trophy } from 'luci
 import { api } from '../api';
 import { useLeague } from '../context/LeagueContext';
 import { MatchCard } from '../components/MatchCard';
+import { ChampionsCard, findDecidedFinal } from '../components/ChampionsCard';
 import { SponsorsSection } from '../components/SponsorsSection';
 import { isLiveStatus } from '../components/StatusBadge';
 import { LeagueLogo, TeamCrest } from '../components/ClubCrest';
@@ -61,6 +62,7 @@ export function HomePage() {
   }, [selectedSeasonId, liveTick]);
 
   const liveMatches = matches.filter((m) => isLiveStatus(m.status));
+  const decidedFinal = findDecidedFinal(matches);
 
   const completedMatches = [...matches]
     .filter((m) => m.status === 'FULL_TIME')
@@ -120,6 +122,11 @@ export function HomePage() {
 
       {/* Top Sponsors Strip */}
       <SponsorsSection sponsors={sponsors} variant="banner" />
+
+      {/* Champions Showcase Card (when Final is completed) */}
+      {decidedFinal && (
+        <ChampionsCard finalMatch={decidedFinal} seasonName={selectedSeason?.name} />
+      )}
 
       {/* Live Matches */}
       {liveMatches.length > 0 && (

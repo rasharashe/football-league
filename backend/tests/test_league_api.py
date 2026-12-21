@@ -350,6 +350,25 @@ def test_season_team_carry_over(client: TestClient):
 def test_generate_semifinals_and_knockout_does_not_change_group_points(client: TestClient):
     headers = get_admin_headers(client)
     s5 = client.get("/api/v1/seasons/active").json()
+
+    # Blocked before all group matches are Full Time
+    blocked_res = client.post(f"/api/v1/admin/seasons/{s5['id']}/generate-semifinals", headers=headers)
+    assert blocked_res.status_code == 400
+
+    # Mark all remaining group matches FULL_TIME
+    group_matches = client.get(f"/api/v1/seasons/{s5['id']}/matches").json()
+    assert [m["match_number"] for m in group_matches] == [1, 2, 3, 4]
+    for m in group_matches:
+        if m["status"] != "FULL_TIME":
+            assert (
+                client.patch(
+                    f"/api/v1/admin/matches/{m['id']}/phase",
+                    headers=headers,
+                    json={"status": "FULL_TIME"},
+                ).status_code
+                == 200
+            )
+
     before_grouped = client.get(f"/api/v1/seasons/{s5['id']}/standings/grouped").json()
 
     sf_res = client.post(f"/api/v1/admin/seasons/{s5['id']}/generate-semifinals", headers=headers)
@@ -357,6 +376,10 @@ def test_generate_semifinals_and_knockout_does_not_change_group_points(client: T
     sfs = sf_res.json()
     assert len(sfs) == 2
     assert sfs[0]["stage"] == "SEMI_FINAL"
+    assert [sf["match_number"] for sf in sfs] == [5, 6]
+
+    # Duplicate generation blocked
+    assert client.post(f"/api/v1/admin/seasons/{s5['id']}/generate-semifinals", headers=headers).status_code == 400
 
     sf1 = sfs[0]
     home_team = client.get(f"/api/v1/teams/{sf1['home_team']['id']}").json()
@@ -893,3 +916,177 @@ def test_matchday_operator_permissions_and_active_season_scope(client: TestClien
     # Admin deletes matchday user
     assert client.delete(f"/api/v1/admin/users/{user_data['id']}", headers=admin_headers).status_code == 204
     assert client.post("/api/v1/auth/login", json={"username": "matchday1", "password": "newpassword1"}).status_code == 401
+
+
+def test_knockout_flow_shootout_and_matchday_operator_progression(client: TestClient):
+    admin_headers = get_admin_headers(client)
+    active_season = client.get("/api/v1/seasons/active").json()
+
+    # Create inactive season so we can verify MATCHDAY cannot generate knockouts for it
+    inactive_season = client.post(
+        "/api/v1/admin/seasons",
+        headers=admin_headers,
+        json={"name": "Old Cup", "league_name": "Focus", "club_name": "Focus", "is_active": False},
+    ).json()
+
+    # Create MATCHDAY operator
+    client.post(
+        "/api/v1/admin/users",
+        headers=admin_headers,
+        json={"username": "operator_ko", "password": "pass1234", "role": "MATCHDAY"},
+    )
+    md_token = client.post(
+        "/api/v1/auth/login", json={"username": "operator_ko", "password": "pass1234"}
+    ).json()["access_token"]
+    md_headers = {"Authorization": f"Bearer {md_token}"}
+
+    # MATCHDAY blocked on inactive season knockout generation
+    assert (
+        client.post(
+            f"/api/v1/admin/seasons/{inactive_season['id']}/generate-semifinals",
+            headers=md_headers,
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            f"/api/v1/admin/seasons/{inactive_season['id']}/generate-final",
+            headers=md_headers,
+        ).status_code
+        == 403
+    )
+
+    # Shootout blocked on GROUP match
+    group_matches = client.get(f"/api/v1/seasons/{active_season['id']}/matches").json()
+    assert (
+        client.patch(
+            f"/api/v1/admin/matches/{group_matches[0]['id']}/shootout",
+            headers=md_headers,
+            json={"home_penalties": 3, "away_penalties": 2},
+        ).status_code
+        == 400
+    )
+
+    # Finish all group matches using MATCHDAY operator
+    for m in group_matches:
+        if m["status"] != "FULL_TIME":
+            assert (
+                client.patch(
+                    f"/api/v1/admin/matches/{m['id']}/phase",
+                    headers=md_headers,
+                    json={"status": "FULL_TIME"},
+                ).status_code
+                == 200
+            )
+
+    # MATCHDAY operator generates Semi-Finals
+    sf_res = client.post(
+        f"/api/v1/admin/seasons/{active_season['id']}/generate-semifinals",
+        headers=md_headers,
+    )
+    assert sf_res.status_code == 200
+    sf1, sf2 = sf_res.json()
+    assert [sf1["match_number"], sf2["match_number"]] == [5, 6]
+
+    # SF1 ends 1-0 (home wins in regular time)
+    client.post(
+        f"/api/v1/admin/matches/{sf1['id']}/events",
+        headers=md_headers,
+        json={"team_id": sf1["home_team"]["id"], "event_type": "GOAL", "minute": 20},
+    )
+    # Shootout rejected when score is not drawn
+    assert (
+        client.patch(
+            f"/api/v1/admin/matches/{sf1['id']}/shootout",
+            headers=md_headers,
+            json={"home_penalties": 1, "away_penalties": 0},
+        ).status_code
+        == 400
+    )
+    sf1_ft = client.patch(
+        f"/api/v1/admin/matches/{sf1['id']}/phase",
+        headers=md_headers,
+        json={"status": "FULL_TIME"},
+    ).json()
+    assert sf1_ft["winner_team_id"] == sf1["home_team"]["id"]
+
+    # SF2 ends 0-0 (draw) -> cannot generate Final yet
+    sf2_ft = client.patch(
+        f"/api/v1/admin/matches/{sf2['id']}/phase",
+        headers=md_headers,
+        json={"status": "FULL_TIME"},
+    ).json()
+    assert sf2_ft["winner_team_id"] is None
+    assert (
+        client.post(
+            f"/api/v1/admin/seasons/{active_season['id']}/generate-final",
+            headers=md_headers,
+        ).status_code
+        == 400
+    )
+
+    # Tied shootout (5-5) still blocks Final
+    tied_so = client.patch(
+        f"/api/v1/admin/matches/{sf2['id']}/shootout",
+        headers=md_headers,
+        json={"home_penalties": 5, "away_penalties": 5},
+    ).json()
+    assert tied_so["winner_team_id"] is None
+    assert (
+        client.post(
+            f"/api/v1/admin/seasons/{active_season['id']}/generate-final",
+            headers=md_headers,
+        ).status_code
+        == 400
+    )
+
+    # Sudden-death shootout (5-6 away wins — no fixed shot limit!)
+    sf2_decided = client.patch(
+        f"/api/v1/admin/matches/{sf2['id']}/shootout",
+        headers=md_headers,
+        json={"home_penalties": 5, "away_penalties": 6},
+    ).json()
+    assert sf2_decided["home_penalties"] == 5
+    assert sf2_decided["away_penalties"] == 6
+    assert sf2_decided["winner_team_id"] == sf2["away_team"]["id"]
+
+    # Generate Final succeeds for MATCHDAY operator and pairs the two winners
+    final_res = client.post(
+        f"/api/v1/admin/seasons/{active_season['id']}/generate-final",
+        headers=md_headers,
+    )
+    assert final_res.status_code == 200
+    final_match = final_res.json()
+    assert final_match["stage"] == "FINAL"
+    assert final_match["match_number"] == 7
+    assert final_match["home_team"]["id"] == sf1["home_team"]["id"]
+    assert final_match["away_team"]["id"] == sf2["away_team"]["id"]
+
+    # Duplicate Final generation blocked
+    assert (
+        client.post(
+            f"/api/v1/admin/seasons/{active_season['id']}/generate-final",
+            headers=md_headers,
+        ).status_code
+        == 400
+    )
+
+    # If Admin deletes Final, generating Final is allowed again
+    assert client.delete(f"/api/v1/admin/matches/{final_match['id']}", headers=admin_headers).status_code == 204
+    assert (
+        client.post(
+            f"/api/v1/admin/seasons/{active_season['id']}/generate-final",
+            headers=md_headers,
+        ).status_code
+        == 200
+    )
+
+    # Late goal in a drawn shootout match resets stale penalties to 0-0
+    ev = client.post(
+        f"/api/v1/admin/matches/{sf2['id']}/events",
+        headers=md_headers,
+        json={"team_id": sf2["home_team"]["id"], "event_type": "GOAL", "minute": 90},
+    ).json()
+    assert ev["home_penalties"] == 0
+    assert ev["away_penalties"] == 0
+    assert ev["winner_team_id"] == sf2["home_team"]["id"]
