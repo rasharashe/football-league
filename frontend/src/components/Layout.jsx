@@ -3,6 +3,7 @@ import { CalendarDays, Trophy, Users, Radio, ShieldCheck } from 'lucide-react';
 import { useLeague } from '../context/LeagueContext';
 import { LeagueLogo } from './ClubCrest';
 import { SponsorsSection } from './SponsorsSection';
+import { InstallAppButton } from './InstallAppButton';
 
 export function Layout({ children }) {
   const { seasons, selectedSeason, setSelectedSeasonId, sponsors, wsConnected, adminUser, isMatchdayUser } = useLeague();
@@ -52,14 +53,15 @@ export function Layout({ children }) {
             </div>
           </Link>
 
-          {/* Desktop Navigation + Season Picker */}
+          {/* Desktop Navigation + Install + Season Picker */}
           <div className="flex items-center gap-2 sm:gap-3">
+            <InstallAppButton />
             {seasons.length > 0 && (
               <select
                 aria-label="Select Season"
                 value={selectedSeason?.id || ''}
                 onChange={(e) => setSelectedSeasonId(Number(e.target.value))}
-                className="rounded-xl border border-[#097379]/40 bg-[#061729] px-2.5 py-1.5 text-xs font-semibold text-slate-100 focus:border-teal-400 focus:outline-none"
+                className="max-w-[115px] sm:max-w-none truncate rounded-xl border border-[#097379]/40 bg-[#061729] px-2 sm:px-2.5 py-1.5 text-xs font-semibold text-slate-100 focus:border-teal-400 focus:outline-none"
               >
                 {seasons.map((s) => (
                   <option key={s.id} value={s.id}>

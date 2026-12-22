@@ -120,3 +120,34 @@ def ensure_can_control_season(user: AdminUser, season_id: int, db: Session) -> N
 
 def ensure_can_control_match(user: AdminUser, match: Match, db: Session) -> None:
     ensure_can_control_season(user, match.season_id, db)
+    if user.role == ROLE_ADMIN:
+        return
+
+    stage = match.stage or "GROUP"
+    if stage == "GROUP":
+        has_semifinals = (
+            db.query(Match.id)
+            .filter(Match.season_id == match.season_id, Match.stage == "SEMI_FINAL")
+            .first()
+            is not None
+        )
+        if has_semifinals:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Group stage matches are locked because Semi-Finals have been generated. Only the main admin can modify them.",
+            )
+    elif stage == "SEMI_FINAL":
+        has_later_knockout = (
+            db.query(Match.id)
+            .filter(
+                Match.season_id == match.season_id,
+                Match.stage.in_(["THIRD_PLACE", "FINAL"]),
+            )
+            .first()
+            is not None
+        )
+        if has_later_knockout:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Semi-Final matches are locked because the Final / 3rd Place match has been generated. Only the main admin can modify them.",
+            )

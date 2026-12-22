@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, Minus, Plus, RotateCcw, Trash2, X } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Lock, Minus, Plus, RotateCcw, Trash2, X } from 'lucide-react';
 import { api } from '../../api';
 import { useLeague } from '../../context/LeagueContext';
 import { TeamCrest } from '../../components/ClubCrest';
@@ -20,6 +20,7 @@ export function LiveMatchConsolePage() {
   const { adminUser, isMatchdayUser, authChecked, seasons, triggerRefresh } = useLeague();
 
   const [match, setMatch] = useState(null);
+  const [seasonMatches, setSeasonMatches] = useState([]);
   const [homeTeamFull, setHomeTeamFull] = useState(null);
   const [awayTeamFull, setAwayTeamFull] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -42,12 +43,14 @@ export function LiveMatchConsolePage() {
     try {
       const m = await api.get(`/api/v1/matches/${id}`);
       setMatch(m);
-      const [ht, at] = await Promise.all([
+      const [ht, at, sMatches] = await Promise.all([
         api.get(`/api/v1/teams/${m.home_team.id}`),
         api.get(`/api/v1/teams/${m.away_team.id}`),
+        api.get(`/api/v1/seasons/${m.season_id}/matches`),
       ]);
       setHomeTeamFull(ht);
       setAwayTeamFull(at);
+      setSeasonMatches(Array.isArray(sMatches) ? sMatches : []);
       setError('');
     } catch (e) {
       setError(e.message || 'Failed to load match');
@@ -181,10 +184,29 @@ export function LiveMatchConsolePage() {
 
   const matchSeason = seasons.find((s) => s.id === match.season_id);
   const blockedByInactiveSeason = isMatchdayUser && matchSeason && !matchSeason.is_active;
+  const hasSemiFinals = seasonMatches.some((sm) => sm.stage === 'SEMI_FINAL');
+  const hasFinalOrThirdPlace = seasonMatches.some(
+    (sm) => sm.stage === 'FINAL' || sm.stage === 'THIRD_PLACE'
+  );
+  const stageLockReason = isMatchdayUser
+    ? match.stage === 'GROUP' && hasSemiFinals
+      ? 'Group stage matches are locked because Semi-Finals have been generated. Only the main admin can modify them.'
+      : match.stage === 'SEMI_FINAL' && hasFinalOrThirdPlace
+      ? 'Semi-Final matches are locked because the Final / 3rd Place match has been generated. Only the main admin can modify them.'
+      : null
+    : null;
+  const controlsLocked = blockedByInactiveSeason || Boolean(stageLockReason);
   const displayNum = match.match_number ?? match.matchday;
   const stageLabel =
-    match.stage === 'SEMI_FINAL' ? 'Semi-Final' : match.stage === 'FINAL' ? 'Final' : null;
-  const isKnockout = match.stage === 'SEMI_FINAL' || match.stage === 'FINAL';
+    match.stage === 'SEMI_FINAL'
+      ? 'Semi-Final'
+      : match.stage === 'THIRD_PLACE'
+      ? '3rd Place'
+      : match.stage === 'FINAL'
+      ? 'Final'
+      : null;
+  const isKnockout =
+    match.stage === 'SEMI_FINAL' || match.stage === 'THIRD_PLACE' || match.stage === 'FINAL';
   const homePen = match.home_penalties || 0;
   const awayPen = match.away_penalties || 0;
   const showShootoutPanel =
@@ -228,6 +250,13 @@ export function LiveMatchConsolePage() {
       {blockedByInactiveSeason && (
         <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
           This match belongs to an inactive season. Matchday operators can only control matches in the active season.
+        </div>
+      )}
+
+      {!blockedByInactiveSeason && stageLockReason && (
+        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-200 flex items-center gap-2">
+          <Lock className="h-4 w-4 shrink-0 text-amber-300" />
+          <span>{stageLockReason}</span>
         </div>
       )}
 
@@ -280,7 +309,7 @@ export function LiveMatchConsolePage() {
                 <button
                   key={ph.key}
                   type="button"
-                  disabled={busy || blockedByInactiveSeason}
+                  disabled={busy || controlsLocked}
                   onClick={() => handlePhaseChange(ph.key)}
                   className={`rounded-xl px-3 py-2.5 text-xs font-bold transition flex items-center justify-center gap-1.5 ${
                     active
@@ -311,7 +340,7 @@ export function LiveMatchConsolePage() {
               {(homePen > 0 || awayPen > 0 || tossWinnerId) && (
                 <button
                   type="button"
-                  disabled={busy || blockedByInactiveSeason}
+                  disabled={busy || controlsLocked}
                   onClick={handleShootoutReset}
                   className="inline-flex items-center gap-1 rounded-lg bg-slate-900/80 hover:bg-slate-800 px-2.5 py-1.5 text-[11px] font-semibold text-slate-300"
                 >
@@ -336,7 +365,7 @@ export function LiveMatchConsolePage() {
                   <div className="flex items-center gap-2 w-full">
                     <button
                       type="button"
-                      disabled={busy || blockedByInactiveSeason || score === 0}
+                      disabled={busy || controlsLocked || score === 0}
                       onClick={() => handleShootoutAdjust(minus[0], minus[1])}
                       className="rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 px-2.5 py-2 text-xs font-bold text-slate-200"
                       title="Remove shootout goal"
@@ -345,7 +374,7 @@ export function LiveMatchConsolePage() {
                     </button>
                     <button
                       type="button"
-                      disabled={busy || blockedByInactiveSeason}
+                      disabled={busy || controlsLocked}
                       onClick={() => handleShootoutAdjust(delta[0], delta[1])}
                       className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:opacity-50 py-2 text-xs font-bold text-slate-950"
                     >
@@ -370,7 +399,7 @@ export function LiveMatchConsolePage() {
                   {tossWinnerId && (
                     <button
                       type="button"
-                      disabled={busy || blockedByInactiveSeason}
+                      disabled={busy || controlsLocked}
                       onClick={() => handleSelectTossWinner(null)}
                       className="text-[10px] font-semibold text-slate-400 hover:text-white"
                     >
@@ -385,7 +414,7 @@ export function LiveMatchConsolePage() {
                       <button
                         key={team.id}
                         type="button"
-                        disabled={busy || blockedByInactiveSeason}
+                        disabled={busy || controlsLocked}
                         onClick={() => handleSelectTossWinner(team.id)}
                         className={`rounded-xl px-3 py-2.5 text-xs font-bold transition flex items-center justify-center gap-1.5 border ${
                           selected
@@ -434,7 +463,7 @@ export function LiveMatchConsolePage() {
               <div className="grid grid-cols-3 gap-2">
                 <button
                   type="button"
-                  disabled={busy || blockedByInactiveSeason}
+                  disabled={busy || controlsLocked}
                   onClick={() => openEventModal(side, 'GOAL')}
                   className="rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 py-2.5 px-2 text-xs font-bold text-emerald-300 flex items-center justify-center gap-1"
                 >
@@ -442,7 +471,7 @@ export function LiveMatchConsolePage() {
                 </button>
                 <button
                   type="button"
-                  disabled={busy || blockedByInactiveSeason}
+                  disabled={busy || controlsLocked}
                   onClick={() => openEventModal(side, 'YELLOW_CARD')}
                   className="rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 py-2.5 px-2 text-xs font-bold text-amber-300 flex items-center justify-center gap-1"
                 >
@@ -450,7 +479,7 @@ export function LiveMatchConsolePage() {
                 </button>
                 <button
                   type="button"
-                  disabled={busy || blockedByInactiveSeason}
+                  disabled={busy || controlsLocked}
                   onClick={() => openEventModal(side, 'RED_CARD')}
                   className="rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 py-2.5 px-2 text-xs font-bold text-rose-300 flex items-center justify-center gap-1"
                 >
@@ -499,7 +528,7 @@ export function LiveMatchConsolePage() {
                 </div>
                 <button
                   type="button"
-                  disabled={busy || blockedByInactiveSeason}
+                  disabled={busy || controlsLocked}
                   onClick={() => handleUndoEvent(ev.id)}
                   className="inline-flex items-center gap-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 px-2.5 py-1.5 text-[11px] font-semibold text-rose-300 shrink-0"
                   title="Undo event"

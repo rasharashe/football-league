@@ -40,7 +40,11 @@ export function StandingsPage() {
         ]);
         if (!active) return;
         setGroups(gr);
-        setKnockoutMatches(matches.filter((m) => m.stage === 'SEMI_FINAL' || m.stage === 'FINAL'));
+        setKnockoutMatches(
+          matches.filter(
+            (m) => m.stage === 'SEMI_FINAL' || m.stage === 'THIRD_PLACE' || m.stage === 'FINAL'
+          )
+        );
         setScorers(sc.filter((p) => p.goals > 0));
       } catch (e) {
         console.error(e);
@@ -208,13 +212,13 @@ export function StandingsPage() {
             </div>
           )}
 
-          {/* Knockout Stage (Semi-Finals & Final) */}
+          {/* Knockout Stage (Semi-Finals, 3rd Place & Final) */}
           {knockoutMatches.length > 0 && (
             <section className="space-y-3 pt-2">
               <div className="flex items-center gap-2">
                 <Swords className="h-4 w-4 text-amber-400" />
                 <h3 className="text-xs font-bold uppercase tracking-widest text-amber-300">
-                  Knockout Stage (Semi-Finals &amp; Final)
+                  Knockout Stage (Semi-Finals, 3rd Place &amp; Final)
                 </h3>
               </div>
               <div className="grid gap-3 md:grid-cols-2 items-stretch">

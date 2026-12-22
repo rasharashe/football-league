@@ -27,7 +27,7 @@ def normalize_position_value(v: object) -> str:
 
 
 MatchStatus = Literal["SCHEDULED", "FIRST_HALF", "HALF_TIME", "SECOND_HALF", "FULL_TIME"]
-MatchStage = Literal["GROUP", "SEMI_FINAL", "FINAL"]
+MatchStage = Literal["GROUP", "SEMI_FINAL", "THIRD_PLACE", "FINAL"]
 EventType = Literal["GOAL", "OWN_GOAL", "YELLOW_CARD", "RED_CARD"]
 HalfType = Literal["FIRST_HALF", "SECOND_HALF"]
 PlayerPosition = Annotated[Literal["GK", "DEF", "MID", "FWD"], BeforeValidator(normalize_position_value)]
@@ -253,6 +253,10 @@ class MatchShootoutUpdate(BaseModel):
     home_penalties: int = Field(..., ge=0, le=99)
     away_penalties: int = Field(..., ge=0, le=99)
     toss_winner_team_id: Optional[int] = None
+
+
+class GenerateFinalRequest(BaseModel):
+    include_third_place: bool = True
 
 
 class MatchOut(BaseModel):

@@ -1088,7 +1088,7 @@ def test_knockout_flow_shootout_and_matchday_operator_progression(client: TestCl
         == 400
     )
 
-    # Generate Final succeeds for MATCHDAY operator and pairs the two winners
+    # Generate Final succeeds for MATCHDAY operator and creates 3rd Place (#7) + Final (#8) by default
     final_res = client.post(
         f"/api/v1/admin/seasons/{active_season['id']}/generate-final",
         headers=md_headers,
@@ -1096,11 +1096,28 @@ def test_knockout_flow_shootout_and_matchday_operator_progression(client: TestCl
     assert final_res.status_code == 200
     final_match = final_res.json()
     assert final_match["stage"] == "FINAL"
-    assert final_match["match_number"] == 7
+    assert final_match["match_number"] == 8
     assert final_match["home_team"]["id"] == sf1["home_team"]["id"]
     assert final_match["away_team"]["id"] == sf2["away_team"]["id"]
 
-    # Duplicate Final generation blocked
+    all_matches = client.get(f"/api/v1/seasons/{active_season['id']}/matches").json()
+    third_place_matches = [m for m in all_matches if m["stage"] == "THIRD_PLACE"]
+    assert len(third_place_matches) == 1
+    tp_match = third_place_matches[0]
+    assert tp_match["match_number"] == 7
+    assert tp_match["home_team"]["id"] == sf1["away_team"]["id"]
+    assert tp_match["away_team"]["id"] == sf2["home_team"]["id"]
+
+    # Penalty shootout is supported on 3rd Place match too
+    tp_so = client.patch(
+        f"/api/v1/admin/matches/{tp_match['id']}/shootout",
+        headers=md_headers,
+        json={"home_penalties": 4, "away_penalties": 3},
+    )
+    assert tp_so.status_code == 200
+    assert tp_so.json()["home_penalties"] == 4
+
+    # Duplicate Final and duplicate 3rd Place generation blocked
     assert (
         client.post(
             f"/api/v1/admin/seasons/{active_season['id']}/generate-final",
@@ -1108,23 +1125,92 @@ def test_knockout_flow_shootout_and_matchday_operator_progression(client: TestCl
         ).status_code
         == 400
     )
-
-    # If Admin deletes Final, generating Final is allowed again
-    assert client.delete(f"/api/v1/admin/matches/{final_match['id']}", headers=admin_headers).status_code == 204
     assert (
         client.post(
-            f"/api/v1/admin/seasons/{active_season['id']}/generate-final",
+            f"/api/v1/admin/seasons/{active_season['id']}/generate-third-place",
             headers=md_headers,
         ).status_code
-        == 200
+        == 400
     )
 
-    # Late goal in a drawn shootout match resets stale penalties to 0-0
+    # If Admin deletes both Final and 3rd Place, generating Final with include_third_place=False creates only Final (#7)
+    assert client.delete(f"/api/v1/admin/matches/{final_match['id']}", headers=admin_headers).status_code == 204
+    assert client.delete(f"/api/v1/admin/matches/{tp_match['id']}", headers=admin_headers).status_code == 204
+    final_only_res = client.post(
+        f"/api/v1/admin/seasons/{active_season['id']}/generate-final",
+        headers=md_headers,
+        json={"include_third_place": False},
+    )
+    assert final_only_res.status_code == 200
+    assert final_only_res.json()["match_number"] == 7
+    assert (
+        len([m for m in client.get(f"/api/v1/seasons/{active_season['id']}/matches").json() if m["stage"] == "THIRD_PLACE"])
+        == 0
+    )
+
+    # 3rd Place match can also be generated separately afterwards
+    tp_only_res = client.post(
+        f"/api/v1/admin/seasons/{active_season['id']}/generate-third-place",
+        headers=md_headers,
+    )
+    assert tp_only_res.status_code == 200
+    assert tp_only_res.json()["stage"] == "THIRD_PLACE"
+    assert tp_only_res.json()["home_team"]["id"] == sf1["away_team"]["id"]
+    assert tp_only_res.json()["away_team"]["id"] == sf2["home_team"]["id"]
+
+    # Matchday controller is locked out of GROUP matches (since Semi-Finals exist) and SEMI_FINAL matches (since Final/3rd Place exist)
+    group_match = [
+        m
+        for m in client.get(f"/api/v1/seasons/{active_season['id']}/matches").json()
+        if m["stage"] == "GROUP"
+    ][0]
+    assert (
+        client.patch(
+            f"/api/v1/admin/matches/{group_match['id']}/phase",
+            headers=md_headers,
+            json={"status": "HALF_TIME"},
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            f"/api/v1/admin/matches/{group_match['id']}/events",
+            headers=md_headers,
+            json={"team_id": group_match["home_team"]["id"], "event_type": "GOAL", "minute": 10},
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            f"/api/v1/admin/matches/{sf2['id']}/events",
+            headers=md_headers,
+            json={"team_id": sf2["home_team"]["id"], "event_type": "GOAL", "minute": 90},
+        ).status_code
+        == 403
+    )
+
+    # Main admin can still edit locked matches; late goal in a drawn shootout match resets stale penalties to 0-0
     ev = client.post(
         f"/api/v1/admin/matches/{sf2['id']}/events",
-        headers=md_headers,
+        headers=admin_headers,
         json={"team_id": sf2["home_team"]["id"], "event_type": "GOAL", "minute": 90},
     ).json()
     assert ev["home_penalties"] == 0
     assert ev["away_penalties"] == 0
     assert ev["winner_team_id"] == sf2["home_team"]["id"]
+
+    # Main admin can delete a season (matchday controller cannot)
+    assert (
+        client.delete(
+            f"/api/v1/admin/seasons/{inactive_season['id']}", headers=md_headers
+        ).status_code
+        == 403
+    )
+    assert (
+        client.delete(
+            f"/api/v1/admin/seasons/{inactive_season['id']}", headers=admin_headers
+        ).status_code
+        == 204
+    )
+    season_ids = [s["id"] for s in client.get("/api/v1/seasons").json()]
+    assert inactive_season["id"] not in season_ids

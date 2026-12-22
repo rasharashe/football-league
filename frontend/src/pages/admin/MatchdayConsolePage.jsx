@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { CalendarDays, Check, LogOut, ShieldCheck, Trophy } from 'lucide-react';
+import { CalendarDays, Check, Lock, LogOut, ShieldCheck, Trophy } from 'lucide-react';
 import { api } from '../../api';
 import { useLeague } from '../../context/LeagueContext';
 import { MatchCard } from '../../components/MatchCard';
@@ -9,13 +9,14 @@ const LIVE_STATUSES = new Set(['FIRST_HALF', 'HALF_TIME', 'SECOND_HALF']);
 
 export function MatchdayConsolePage() {
   const navigate = useNavigate();
-  const { adminUser, authChecked, logout, liveTick, triggerRefresh } = useLeague();
+  const { adminUser, isMatchdayUser, authChecked, logout, liveTick, triggerRefresh } = useLeague();
 
   const [activeSeason, setActiveSeason] = useState(null);
   const [matches, setMatches] = useState([]);
   const [filter, setFilter] = useState('ALL'); // ALL | LIVE | UPCOMING | FULL_TIME
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [includeThirdPlace, setIncludeThirdPlace] = useState(true);
   const [statusMsg, setStatusMsg] = useState('');
   const [error, setError] = useState('');
 
@@ -75,12 +76,33 @@ export function MatchdayConsolePage() {
     if (!activeSeason?.id) return;
     setBusy(true);
     try {
-      await api.post(`/api/v1/admin/seasons/${activeSeason.id}/generate-final`, {});
+      await api.post(`/api/v1/admin/seasons/${activeSeason.id}/generate-final`, {
+        include_third_place: includeThirdPlace,
+      });
       await loadActiveMatches();
       triggerRefresh();
-      notify('Final match generated!');
+      notify(
+        includeThirdPlace
+          ? '3rd Place match & Final generated!'
+          : 'Final match generated!'
+      );
     } catch (e) {
       setError(e.message || 'Failed to generate Final');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleGenerateThirdPlace() {
+    if (!activeSeason?.id) return;
+    setBusy(true);
+    try {
+      await api.post(`/api/v1/admin/seasons/${activeSeason.id}/generate-third-place`, {});
+      await loadActiveMatches();
+      triggerRefresh();
+      notify('3rd Place match generated!');
+    } catch (e) {
+      setError(e.message || 'Failed to generate 3rd Place match');
     } finally {
       setBusy(false);
     }
@@ -94,6 +116,7 @@ export function MatchdayConsolePage() {
   const allGroupFullTime = groupMatches.length > 0 && completedGroupCount === groupMatches.length;
 
   const semiFinals = useMemo(() => matches.filter((m) => m.stage === 'SEMI_FINAL'), [matches]);
+  const thirdPlaceMatches = useMemo(() => matches.filter((m) => m.stage === 'THIRD_PLACE'), [matches]);
   const finalMatches = useMemo(() => matches.filter((m) => m.stage === 'FINAL'), [matches]);
   const allSemiFullTime =
     semiFinals.length >= 2 && semiFinals.slice(0, 2).every((m) => m.status === 'FULL_TIME');
@@ -103,10 +126,17 @@ export function MatchdayConsolePage() {
   const canGenerateSemiFinals = allGroupFullTime && semiFinals.length < 2;
   const canGenerateFinal =
     allSemiFullTime && unresolvedSemiFinals.length === 0 && finalMatches.length === 0;
+  const canGenerateThirdPlace =
+    allSemiFullTime &&
+    unresolvedSemiFinals.length === 0 &&
+    finalMatches.length >= 1 &&
+    thirdPlaceMatches.length === 0;
 
   const showKnockoutCard =
     activeSeason &&
-    (semiFinals.length < 2 || (semiFinals.length >= 2 && finalMatches.length === 0));
+    (semiFinals.length < 2 ||
+      (semiFinals.length >= 2 && finalMatches.length === 0) ||
+      canGenerateThirdPlace);
 
   const orderedMatches = useMemo(() => {
     const rank = (status) => {
@@ -221,17 +251,32 @@ export function MatchdayConsolePage() {
 
           {semiFinals.length >= 2 && finalMatches.length === 0 && (
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <div className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
-                  <Trophy className="h-4 w-4" /> Final Match
+              <div className="space-y-2">
+                <div>
+                  <div className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+                    <Trophy className="h-4 w-4" /> Final Match
+                  </div>
+                  <div className="text-[11px] text-slate-300 mt-0.5">
+                    {canGenerateFinal
+                      ? includeThirdPlace && thirdPlaceMatches.length === 0
+                        ? 'Both Semi-Finals are complete. Ready to generate the 3rd Place Match & Final!'
+                        : 'Both Semi-Finals are complete. Ready to generate the Final!'
+                      : allSemiFullTime && unresolvedSemiFinals.length > 0
+                      ? `Drawn Semi-Final needs shootout score or toss winner (${unresolvedSemiFinals.map((m) => `Match ${m.match_number ?? m.matchday}`).join(', ')}).`
+                      : `Semi-Finals completed: ${semiFinals.slice(0, 2).filter((m) => m.status === 'FULL_TIME').length}/2.`}
+                  </div>
                 </div>
-                <div className="text-[11px] text-slate-300 mt-0.5">
-                  {canGenerateFinal
-                    ? 'Both Semi-Finals are complete. Ready to generate the Final!'
-                    : allSemiFullTime && unresolvedSemiFinals.length > 0
-                    ? `Drawn Semi-Final needs shootout score or toss winner (${unresolvedSemiFinals.map((m) => `Match ${m.match_number ?? m.matchday}`).join(', ')}).`
-                    : `Semi-Finals completed: ${semiFinals.slice(0, 2).filter((m) => m.status === 'FULL_TIME').length}/2.`}
-                </div>
+                {thirdPlaceMatches.length === 0 && (
+                  <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-orange-200 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={includeThirdPlace}
+                      onChange={(e) => setIncludeThirdPlace(e.target.checked)}
+                      className="h-3.5 w-3.5 rounded accent-amber-400"
+                    />
+                    Also generate 3rd Place Match (Semi-Final losers)
+                  </label>
+                )}
               </div>
               {canGenerateFinal && (
                 <button
@@ -240,9 +285,32 @@ export function MatchdayConsolePage() {
                   onClick={handleGenerateFinal}
                   className="rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 px-3.5 py-2 text-xs font-bold text-slate-950"
                 >
-                  Generate Final
+                  {includeThirdPlace && thirdPlaceMatches.length === 0
+                    ? 'Generate 3rd Place & Final'
+                    : 'Generate Final'}
                 </button>
               )}
+            </div>
+          )}
+
+          {canGenerateThirdPlace && (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-xs font-bold text-orange-300 flex items-center gap-1.5">
+                  <Trophy className="h-4 w-4" /> 3rd Place Match
+                </div>
+                <div className="text-[11px] text-slate-300 mt-0.5">
+                  Final is already created. Generate the 3rd Place Match between both Semi-Final losers.
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleGenerateThirdPlace}
+                className="rounded-xl bg-orange-400 hover:bg-orange-300 disabled:opacity-50 px-3.5 py-2 text-xs font-bold text-slate-950"
+              >
+                Generate 3rd Place
+              </button>
             </div>
           )}
         </div>
@@ -290,9 +358,23 @@ export function MatchdayConsolePage() {
         </div>
       ) : (
         <div className="grid sm:grid-cols-2 gap-3">
-          {filteredMatches.map((m) => (
-            <MatchCard key={m.id} match={m} adminLink />
-          ))}
+          {filteredMatches.map((m) => {
+            const lockedForOperator =
+              isMatchdayUser &&
+              ((m.stage === 'GROUP' && semiFinals.length > 0) ||
+                (m.stage === 'SEMI_FINAL' &&
+                  (finalMatches.length > 0 || thirdPlaceMatches.length > 0)));
+            return (
+              <div key={m.id} className="relative flex flex-col">
+                <MatchCard match={m} adminLink />
+                {lockedForOperator && (
+                  <div className="mt-1 flex items-center justify-end gap-1 px-1 text-[10px] font-semibold text-amber-300/90">
+                    <Lock className="h-3 w-3" /> Locked (Admin only)
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

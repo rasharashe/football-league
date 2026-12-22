@@ -107,7 +107,7 @@ class Match(Base):
     home_team_id = Column(Integer, ForeignKey("teams.id", ondelete="CASCADE"), nullable=False)
     away_team_id = Column(Integer, ForeignKey("teams.id", ondelete="CASCADE"), nullable=False)
     matchday = Column(Integer, nullable=False, default=1)
-    stage = Column(String(30), nullable=False, default="GROUP")  # GROUP | SEMI_FINAL | FINAL
+    stage = Column(String(30), nullable=False, default="GROUP")  # GROUP | SEMI_FINAL | THIRD_PLACE | FINAL
     venue = Column(String(150), nullable=False, default="Focus Club Ground")
     kickoff_at = Column(DateTime(timezone=True), nullable=False, default=utc_now)
     time_tba = Column(Boolean, nullable=False, default=False)

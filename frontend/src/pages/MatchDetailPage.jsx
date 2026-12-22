@@ -55,7 +55,13 @@ export function MatchDetailPage() {
   const secondHalfEvents = (match.events || []).filter((e) => e.half === 'SECOND_HALF');
   const displayNum = match.match_number ?? match.matchday;
   const stageBadge =
-    match.stage === 'SEMI_FINAL' ? 'Semi-Final' : match.stage === 'FINAL' ? 'Final' : null;
+    match.stage === 'SEMI_FINAL'
+      ? 'Semi-Final'
+      : match.stage === 'THIRD_PLACE'
+      ? '3rd Place'
+      : match.stage === 'FINAL'
+      ? 'Final'
+      : null;
   const hasShootout = (match.home_penalties || 0) > 0 || (match.away_penalties || 0) > 0;
   const tossWinnerName = match.toss_winner_team_id
     ? match.toss_winner_team_id === match.home_team.id

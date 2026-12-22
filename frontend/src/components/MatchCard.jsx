@@ -5,6 +5,7 @@ import { StatusBadge, isLiveStatus } from './StatusBadge';
 
 function stageLabel(stage) {
   if (stage === 'SEMI_FINAL') return 'Semi-Final';
+  if (stage === 'THIRD_PLACE') return '3rd Place';
   if (stage === 'FINAL') return 'Final';
   return null;
 }
@@ -65,7 +66,13 @@ export function MatchCard({ match, adminLink = false }) {
         <div className="flex items-center gap-1.5 text-xs text-slate-400 min-w-0 truncate">
           {stLabel ? (
             <>
-              <span className="rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold uppercase text-amber-300 ring-1 ring-amber-500/30 shrink-0">
+              <span
+                className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase ring-1 shrink-0 ${
+                  match.stage === 'THIRD_PLACE'
+                    ? 'bg-orange-500/15 text-orange-300 ring-orange-500/30'
+                    : 'bg-amber-500/15 text-amber-300 ring-amber-500/30'
+                }`}
+              >
                 {stLabel}
               </span>
               <span className="font-semibold text-slate-300 shrink-0">#{displayNum}</span>

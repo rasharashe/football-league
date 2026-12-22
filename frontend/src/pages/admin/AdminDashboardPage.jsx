@@ -93,6 +93,7 @@ export function AdminDashboardPage() {
   });
   const [quickAssignTeam, setQuickAssignTeam] = useState({}); // { [playerId]: teamId }
   const [autoCreateTeamsImport, setAutoCreateTeamsImport] = useState(true);
+  const [includeThirdPlace, setIncludeThirdPlace] = useState(true);
   const [importing, setImporting] = useState(false);
   const [importSummary, setImportSummary] = useState(null);
 
@@ -295,10 +296,27 @@ export function AdminDashboardPage() {
 
   async function handleGenerateFinal() {
     try {
-      await api.post(`/api/v1/admin/seasons/${selectedSeasonId}/generate-final`, {});
+      await api.post(`/api/v1/admin/seasons/${selectedSeasonId}/generate-final`, {
+        include_third_place: includeThirdPlace,
+      });
       await loadAdminData();
       triggerRefresh();
-      notify('Final match generated!');
+      notify(
+        includeThirdPlace
+          ? '3rd Place match & Final generated!'
+          : 'Final match generated!'
+      );
+    } catch (err) {
+      setErrorMsg(err.message);
+    }
+  }
+
+  async function handleGenerateThirdPlace() {
+    try {
+      await api.post(`/api/v1/admin/seasons/${selectedSeasonId}/generate-third-place`, {});
+      await loadAdminData();
+      triggerRefresh();
+      notify('3rd Place match generated!');
     } catch (err) {
       setErrorMsg(err.message);
     }
@@ -723,6 +741,27 @@ export function AdminDashboardPage() {
     }
   }
 
+  async function handleDeleteSeason(season) {
+    const activeWarning = season.is_active ? '\n\nNote: This is currently the ACTIVE season!' : '';
+    const confirmed = confirm(
+      `Delete "${season.name}" permanently?${activeWarning}\n\nThis removes all teams, matches, scores, and sponsors in this season. Global player profiles will be kept.`
+    );
+    if (!confirmed) return;
+    try {
+      await api.delete(`/api/v1/admin/seasons/${season.id}`);
+      const remaining = seasons.filter((s) => s.id !== season.id);
+      if (selectedSeasonId === season.id) {
+        const next = remaining.find((s) => s.is_active) || remaining[0];
+        setSelectedSeasonId(next ? next.id : null);
+      }
+      await refreshSeasons();
+      triggerRefresh();
+      notify(`Deleted season "${season.name}"`);
+    } catch (err) {
+      setErrorMsg(err.message);
+    }
+  }
+
   async function handleCreateUser(e) {
     e.preventDefault();
     try {
@@ -1046,6 +1085,7 @@ export function AdminDashboardPage() {
               >
                 <option value="GROUP">Group Stage</option>
                 <option value="SEMI_FINAL">Semi-Final</option>
+                <option value="THIRD_PLACE">3rd Place</option>
                 <option value="FINAL">Final</option>
               </select>
               <input
@@ -1089,6 +1129,7 @@ export function AdminDashboardPage() {
             const allGroupFullTime =
               groupMatches.length > 0 && completedGroups === groupMatches.length;
             const semiFinals = matches.filter((m) => m.stage === 'SEMI_FINAL');
+            const thirdPlaceMatches = matches.filter((m) => m.stage === 'THIRD_PLACE');
             const finalMatches = matches.filter((m) => m.stage === 'FINAL');
             const allSemiFullTime =
               semiFinals.length >= 2 &&
@@ -1099,8 +1140,13 @@ export function AdminDashboardPage() {
             const canGenerateSemi = allGroupFullTime && semiFinals.length < 2;
             const canGenerateFinal =
               allSemiFullTime && unresolvedSfs.length === 0 && finalMatches.length === 0;
+            const canGenerateThirdPlace =
+              allSemiFullTime &&
+              unresolvedSfs.length === 0 &&
+              finalMatches.length >= 1 &&
+              thirdPlaceMatches.length === 0;
 
-            if (semiFinals.length >= 2 && finalMatches.length >= 1) {
+            if (semiFinals.length >= 2 && finalMatches.length >= 1 && thirdPlaceMatches.length >= 1) {
               return null;
             }
 
@@ -1133,15 +1179,30 @@ export function AdminDashboardPage() {
 
                 {semiFinals.length >= 2 && finalMatches.length === 0 && (
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <div className="text-xs font-bold text-amber-300">Knockout Stage — Final</div>
-                      <div className="text-[11px] text-slate-300">
-                        {canGenerateFinal
-                          ? 'Both Semi-Finals are Full Time with winners decided. Ready to generate the Final!'
-                          : allSemiFullTime && unresolvedSfs.length > 0
-                          ? `Record the penalty shootout result or select a toss winner for drawn Semi-Final (${unresolvedSfs.map((m) => `Match ${m.match_number ?? m.matchday}`).join(', ')}) before generating the Final.`
-                          : `Semi-Finals completed: ${semiFinals.slice(0, 2).filter((m) => m.status === 'FULL_TIME').length}/2.`}
+                    <div className="space-y-2">
+                      <div>
+                        <div className="text-xs font-bold text-amber-300">Knockout Stage — Final</div>
+                        <div className="text-[11px] text-slate-300">
+                          {canGenerateFinal
+                            ? includeThirdPlace && thirdPlaceMatches.length === 0
+                              ? 'Both Semi-Finals are Full Time with winners decided. Ready to generate the 3rd Place Match & Final!'
+                              : 'Both Semi-Finals are Full Time with winners decided. Ready to generate the Final!'
+                            : allSemiFullTime && unresolvedSfs.length > 0
+                            ? `Record the penalty shootout result or select a toss winner for drawn Semi-Final (${unresolvedSfs.map((m) => `Match ${m.match_number ?? m.matchday}`).join(', ')}) before generating the Final.`
+                            : `Semi-Finals completed: ${semiFinals.slice(0, 2).filter((m) => m.status === 'FULL_TIME').length}/2.`}
+                        </div>
                       </div>
+                      {thirdPlaceMatches.length === 0 && (
+                        <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-orange-200 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={includeThirdPlace}
+                            onChange={(e) => setIncludeThirdPlace(e.target.checked)}
+                            className="h-3.5 w-3.5 rounded accent-amber-400"
+                          />
+                          Also generate 3rd Place Match (Semi-Final losers)
+                        </label>
+                      )}
                     </div>
                     {canGenerateFinal && (
                       <button
@@ -1150,9 +1211,30 @@ export function AdminDashboardPage() {
                         onClick={handleGenerateFinal}
                         className="rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 px-3.5 py-2 text-xs font-bold text-slate-950"
                       >
-                        Generate Final
+                        {includeThirdPlace && thirdPlaceMatches.length === 0
+                          ? 'Generate 3rd Place & Final'
+                          : 'Generate Final'}
                       </button>
                     )}
+                  </div>
+                )}
+
+                {canGenerateThirdPlace && (
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="text-xs font-bold text-orange-300">Knockout Stage — 3rd Place Match</div>
+                      <div className="text-[11px] text-slate-300">
+                        Final is already created. Generate the 3rd Place Match between both Semi-Final losers.
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={!selectedSeasonId}
+                      onClick={handleGenerateThirdPlace}
+                      className="rounded-xl bg-orange-400 hover:bg-orange-300 disabled:opacity-50 px-3.5 py-2 text-xs font-bold text-slate-950"
+                    >
+                      Generate 3rd Place
+                    </button>
                   </div>
                 )}
               </div>
@@ -1243,6 +1325,7 @@ export function AdminDashboardPage() {
                           >
                             <option value="GROUP">Group Stage</option>
                             <option value="SEMI_FINAL">Semi-Final</option>
+                            <option value="THIRD_PLACE">3rd Place</option>
                             <option value="FINAL">Final</option>
                           </select>
                           <input
@@ -2740,25 +2823,35 @@ export function AdminDashboardPage() {
               {seasons.map((s) => (
                 <div
                   key={s.id}
-                  className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 text-xs"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 text-xs"
                 >
                   <div>
                     <span className="font-bold text-white">{s.name}</span>
                     <span className="ml-2 text-slate-400">({s.league_name})</span>
                   </div>
-                  {s.is_active ? (
-                    <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-bold text-emerald-400">
-                      Active Season
-                    </span>
-                  ) : (
+                  <div className="flex items-center gap-2">
+                    {s.is_active ? (
+                      <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-bold text-emerald-400">
+                        Active Season
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleSetActiveSeason(s.id)}
+                        className="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-1 text-[11px] font-semibold text-slate-200"
+                      >
+                        Set Active
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={() => handleSetActiveSeason(s.id)}
-                      className="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-1 text-[11px] font-semibold text-slate-200"
+                      onClick={() => handleDeleteSeason(s)}
+                      title={`Delete ${s.name}`}
+                      className="inline-flex items-center gap-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 px-2.5 py-1 text-[11px] font-semibold text-rose-300 transition"
                     >
-                      Set Active
+                      <Trash2 className="h-3 w-3" /> Delete
                     </button>
-                  )}
+                  </div>
                 </div>
               ))}
             </div>

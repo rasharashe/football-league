@@ -50,6 +50,18 @@ def get_knockout_winner_id(match: Match) -> Optional[int]:
     return None
 
 
+def get_knockout_loser_id(match: Match) -> Optional[int]:
+    """Return losing team ID for a knockout match (or None if tied / not resolved)."""
+    winner_id = get_knockout_winner_id(match)
+    if winner_id is None:
+        return None
+    if winner_id == match.home_team_id:
+        return match.away_team_id
+    if winner_id == match.away_team_id:
+        return match.home_team_id
+    return None
+
+
 def compute_match_numbers(db: Session, season_id: int) -> Dict[int, int]:
     """Return mapping of match_id -> sequential tournament Match # (1, 2, 3, ...)."""
     rows = (
@@ -181,7 +193,7 @@ def serialize_match(
     toss_winner_team_id = getattr(match, "toss_winner_team_id", None)
     stage = match.stage or "GROUP"
     winner_team_id = None
-    if match.status == "FULL_TIME" and stage in {"SEMI_FINAL", "FINAL"}:
+    if match.status == "FULL_TIME" and stage in {"SEMI_FINAL", "THIRD_PLACE", "FINAL"}:
         winner_team_id = get_knockout_winner_id(match)
 
     event_list: List[MatchEventOut] = []

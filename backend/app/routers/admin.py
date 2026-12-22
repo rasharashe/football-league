@@ -26,6 +26,7 @@ from ..helpers import (
     compute_match_numbers,
     extract_upload_filename,
     format_title_case,
+    get_knockout_loser_id,
     get_knockout_winner_id,
     get_match_with_relations,
     recalculate_match_score,
@@ -52,6 +53,7 @@ from ..schemas import (
     AutoScheduleRequest,
     BulkImportResult,
     CarryOverTeamsRequest,
+    GenerateFinalRequest,
     GlobalPlayerCreate,
     GlobalPlayerOut,
     GlobalPlayerUpdate,
@@ -1382,9 +1384,43 @@ async def generate_semifinals(
     ]
 
 
+def _resolve_completed_semifinals(db: Session, season_id: int, target_label: str):
+    sfs = (
+        db.query(Match)
+        .filter(Match.season_id == season_id, Match.stage == "SEMI_FINAL")
+        .order_by(Match.kickoff_at.asc(), Match.id.asc())
+        .all()
+    )
+    if len(sfs) < 2:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Both Semi-Final matches must be created before generating the {target_label}",
+        )
+    if any(sf.status != "FULL_TIME" for sf in sfs[:2]):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Both Semi-Final matches must be Full Time before generating the {target_label}",
+        )
+
+    winner_ids = [get_knockout_winner_id(sf) for sf in sfs[:2]]
+    if any(w is None for w in winner_ids):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Please enter the penalty shootout result or select a toss winner for drawn Semi-Final match(es) before generating the {target_label}",
+        )
+    if winner_ids[0] == winner_ids[1]:
+        raise HTTPException(
+            status_code=400,
+            detail="Both Semi-Final winners cannot be the same team",
+        )
+    loser_ids = [get_knockout_loser_id(sf) for sf in sfs[:2]]
+    return sfs[:2], winner_ids, loser_ids
+
+
 @matchday_router.post("/seasons/{season_id}/generate-final", response_model=MatchOut)
 async def generate_final(
     season_id: int,
+    payload: Optional[GenerateFinalRequest] = None,
     user: AdminUser = Depends(require_matchday_access),
     db: Session = Depends(get_db),
 ):
@@ -1398,33 +1434,90 @@ async def generate_final(
     if existing_final >= 1:
         raise HTTPException(status_code=400, detail="Final match is already scheduled for this season")
 
-    sfs = (
+    sfs, winner_ids, loser_ids = _resolve_completed_semifinals(db, season_id, "Final")
+    include_third_place = payload.include_third_place if payload is not None else True
+
+    latest = (
         db.query(Match)
-        .filter(Match.season_id == season_id, Match.stage == "SEMI_FINAL")
-        .order_by(Match.kickoff_at.asc(), Match.id.asc())
-        .all()
+        .filter(Match.season_id == season_id)
+        .order_by(Match.kickoff_at.desc(), Match.id.desc())
+        .first()
     )
-    if len(sfs) < 2:
-        raise HTTPException(
-            status_code=400,
-            detail="Both Semi-Final matches must be created before generating the Final",
+    base_dt = latest.kickoff_at if latest else datetime.now(timezone.utc)
+    if base_dt.tzinfo is None:
+        base_dt = base_dt.replace(tzinfo=timezone.utc)
+    max_md = db.query(Match).filter(Match.season_id == season_id).count() + 1
+
+    created_third_place = False
+    if include_third_place:
+        existing_third_place = (
+            db.query(Match)
+            .filter(Match.season_id == season_id, Match.stage == "THIRD_PLACE")
+            .count()
         )
-    if any(sf.status != "FULL_TIME" for sf in sfs[:2]):
+        if (
+            existing_third_place == 0
+            and all(lid is not None for lid in loser_ids)
+            and loser_ids[0] != loser_ids[1]
+        ):
+            third_place_match = Match(
+                season_id=season_id,
+                home_team_id=loser_ids[0],
+                away_team_id=loser_ids[1],
+                matchday=max_md,
+                stage="THIRD_PLACE",
+                venue=sfs[0].venue or "Focus Club Turf",
+                kickoff_at=base_dt + timedelta(hours=1),
+                time_tba=bool(latest.time_tba) if latest else False,
+                notes="3rd Place Match",
+                status="SCHEDULED",
+            )
+            db.add(third_place_match)
+            created_third_place = True
+
+    final_match = Match(
+        season_id=season_id,
+        home_team_id=winner_ids[0],
+        away_team_id=winner_ids[1],
+        matchday=max_md + (1 if created_third_place else 0),
+        stage="FINAL",
+        venue=sfs[0].venue or "Focus Club Turf",
+        kickoff_at=base_dt + timedelta(hours=2 if created_third_place else 1),
+        time_tba=bool(latest.time_tba) if latest else False,
+        notes="Final",
+        status="SCHEDULED",
+    )
+    db.add(final_match)
+    db.commit()
+    nums = compute_match_numbers(db, season_id)
+    full_match = get_match_with_relations(db, final_match.id)
+    await _broadcast_update("match_updated", season_id=season_id, match_id=final_match.id)
+    return serialize_match(full_match, db, match_number=nums.get(final_match.id))
+
+
+@matchday_router.post("/seasons/{season_id}/generate-third-place", response_model=MatchOut)
+async def generate_third_place(
+    season_id: int,
+    user: AdminUser = Depends(require_matchday_access),
+    db: Session = Depends(get_db),
+):
+    ensure_can_control_season(user, season_id, db)
+
+    existing_third_place = (
+        db.query(Match)
+        .filter(Match.season_id == season_id, Match.stage == "THIRD_PLACE")
+        .count()
+    )
+    if existing_third_place >= 1:
         raise HTTPException(
-            status_code=400,
-            detail="Both Semi-Final matches must be Full Time before generating the Final",
+            status_code=400, detail="3rd Place match is already scheduled for this season"
         )
 
-    winner_ids = [get_knockout_winner_id(sf) for sf in sfs[:2]]
-    if any(w is None for w in winner_ids):
+    sfs, _, loser_ids = _resolve_completed_semifinals(db, season_id, "3rd Place match")
+    if any(lid is None for lid in loser_ids) or loser_ids[0] == loser_ids[1]:
         raise HTTPException(
             status_code=400,
-            detail="Please enter the penalty shootout result or select a toss winner for drawn Semi-Final match(es) before generating the Final",
-        )
-    if winner_ids[0] == winner_ids[1]:
-        raise HTTPException(
-            status_code=400,
-            detail="Both Semi-Final winners cannot be the same team",
+            detail="Both Semi-Final losers must be distinct teams before generating the 3rd Place match",
         )
 
     latest = (
@@ -1438,24 +1531,24 @@ async def generate_final(
         base_dt = base_dt.replace(tzinfo=timezone.utc)
     max_md = db.query(Match).filter(Match.season_id == season_id).count() + 1
 
-    final_match = Match(
+    third_place_match = Match(
         season_id=season_id,
-        home_team_id=winner_ids[0],
-        away_team_id=winner_ids[1],
+        home_team_id=loser_ids[0],
+        away_team_id=loser_ids[1],
         matchday=max_md,
-        stage="FINAL",
+        stage="THIRD_PLACE",
         venue=sfs[0].venue or "Focus Club Turf",
         kickoff_at=base_dt + timedelta(hours=1),
         time_tba=bool(latest.time_tba) if latest else False,
-        notes="Final",
+        notes="3rd Place Match",
         status="SCHEDULED",
     )
-    db.add(final_match)
+    db.add(third_place_match)
     db.commit()
     nums = compute_match_numbers(db, season_id)
-    full_match = get_match_with_relations(db, final_match.id)
-    await _broadcast_update("match_updated", season_id=season_id, match_id=final_match.id)
-    return serialize_match(full_match, db, match_number=nums.get(final_match.id))
+    full_match = get_match_with_relations(db, third_place_match.id)
+    await _broadcast_update("match_updated", season_id=season_id, match_id=third_place_match.id)
+    return serialize_match(full_match, db, match_number=nums.get(third_place_match.id))
 
 
 @router.patch("/matches/{match_id}", response_model=MatchOut)
@@ -1522,10 +1615,10 @@ async def update_match_shootout(
         raise HTTPException(status_code=404, detail="Match not found")
     ensure_can_control_match(user, match, db)
 
-    if (match.stage or "GROUP") not in {"SEMI_FINAL", "FINAL"}:
+    if (match.stage or "GROUP") not in {"SEMI_FINAL", "THIRD_PLACE", "FINAL"}:
         raise HTTPException(
             status_code=400,
-            detail="Penalty shootout is only available for Semi-Final and Final matches",
+            detail="Penalty shootout is only available for knockout matches (Semi-Final, 3rd Place, and Final)",
         )
     if (payload.home_penalties > 0 or payload.away_penalties > 0) and match.home_score != match.away_score:
         raise HTTPException(
