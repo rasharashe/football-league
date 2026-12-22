@@ -3,8 +3,8 @@
     <clipPath id="shieldClip">
       <path d="M120 12 L218 46 V126 C218 186 176 232 120 250 C64 232 22 186 22 126 V46 L120 12 Z"/>
     </clipPath>
-    <path id="focusArc" d="M 55 186 Q 120 212 185 186" />
-    <path id="kaithakkundArc" d="M 45 204 Q 120 236 195 204" />
+    <path id="focusArc" d="M 60 185 Q 120 209 180 185" />
+    <path id="kaithakkundArc" d="M 56 199 Q 120 229 184 199" />
   </defs>
 
   <!-- Split Shield Background -->
@@ -61,10 +61,10 @@
   </g>
 
   <!-- Curved Text -->
-  <text fill="#ffffff" font-family="Arial, Helvetica, sans-serif" font-weight="800" font-size="18" letter-spacing="1.5">
+  <text fill="#ffffff" font-family="Arial, Helvetica, sans-serif" font-weight="800" font-size="14.5" letter-spacing="1.6">
     <textPath href="#focusArc" startOffset="50%" text-anchor="middle">FOCUS</textPath>
   </text>
-  <text fill="#ffffff" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="13.5" letter-spacing="1.2">
+  <text fill="#ffffff" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="9.5" letter-spacing="0.8">
     <textPath href="#kaithakkundArc" startOffset="50%" text-anchor="middle">KAITHAKKUND</textPath>
   </text>
 </svg>

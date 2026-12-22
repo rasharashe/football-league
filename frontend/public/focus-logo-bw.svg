@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 260" fill="none">
   <defs>
-    <path id="focusArcBw" d="M 55 186 Q 120 212 185 186" />
-    <path id="kaithakkundArcBw" d="M 45 204 Q 120 236 195 204" />
+    <path id="focusArcBw" d="M 60 185 Q 120 209 180 185" />
+    <path id="kaithakkundArcBw" d="M 56 199 Q 120 229 184 199" />
   </defs>
 
   <path d="M120 12 L218 46 V126 C218 186 176 232 120 250 C64 232 22 186 22 126 V46 L120 12 Z"
@@ -48,10 +48,10 @@
     <polygon points="116,115 160,148 142,148 112,123"/>
   </g>
 
-  <text fill="#111827" font-family="Arial, Helvetica, sans-serif" font-weight="800" font-size="18" letter-spacing="1.5">
+  <text fill="#111827" font-family="Arial, Helvetica, sans-serif" font-weight="800" font-size="14.5" letter-spacing="1.6">
     <textPath href="#focusArcBw" startOffset="50%" text-anchor="middle">FOCUS</textPath>
   </text>
-  <text fill="#111827" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="13.5" letter-spacing="1.2">
+  <text fill="#111827" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="9.5" letter-spacing="0.8">
     <textPath href="#kaithakkundArcBw" startOffset="50%" text-anchor="middle">KAITHAKKUND</textPath>
   </text>
 </svg>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Download,
   MoreVertical,
@@ -10,16 +11,49 @@ import {
 } from 'lucide-react';
 import { LeagueLogo } from './ClubCrest';
 
-function isAppInstalled() {
+const INSTALLED_STORAGE_KEY = 'ffl_pwa_installed';
+
+function isRunningStandalone() {
   if (typeof window === 'undefined') return false;
-  if (window.matchMedia?.('(display-mode: standalone)').matches) return true;
-  if (window.matchMedia?.('(display-mode: fullscreen)').matches) return true;
+  const modes = ['standalone', 'minimal-ui', 'fullscreen', 'window-controls-overlay'];
+  if (modes.some((mode) => window.matchMedia?.(`(display-mode: ${mode})`).matches)) return true;
   if (window.navigator?.standalone === true) return true;
+  if (typeof document !== 'undefined' && document.referrer?.startsWith('android-app://')) return true;
   return false;
 }
 
+function getStoredInstalledFlag() {
+  try {
+    return localStorage.getItem(INSTALLED_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function setStoredInstalledFlag(value) {
+  try {
+    if (value) {
+      localStorage.setItem(INSTALLED_STORAGE_KEY, '1');
+    } else {
+      localStorage.removeItem(INSTALLED_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function isAppInstalled() {
+  if (isRunningStandalone()) {
+    setStoredInstalledFlag(true);
+    return true;
+  }
+  return getStoredInstalledFlag();
+}
+
 function detectPlatform() {
-  if (typeof navigator === 'undefined') return { isIOS: false, isAndroid: false, isIOSSafari: false, isInApp: false };
+  if (typeof navigator === 'undefined') {
+    return { isIOS: false, isAndroid: false, isIOSSafari: false, isInApp: false };
+  }
   const ua = navigator.userAgent || '';
   const isIPadOS = navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
   const isIOS = /iPhone|iPad|iPod/i.test(ua) || isIPadOS;
@@ -39,26 +73,62 @@ export function InstallAppButton() {
   const { isIOS, isAndroid, isIOSSafari, isInApp } = detectPlatform();
 
   useEffect(() => {
-    const syncInstalled = () => setInstalled(isAppInstalled());
+    const syncInstalled = () => {
+      if (isRunningStandalone()) {
+        setStoredInstalledFlag(true);
+        setInstalled(true);
+        setShowModal(false);
+      }
+    };
+
     const mq = window.matchMedia?.('(display-mode: standalone)');
     mq?.addEventListener?.('change', syncInstalled);
+
+    // Check Chromium's installed related apps API when available
+    if (typeof navigator !== 'undefined' && typeof navigator.getInstalledRelatedApps === 'function') {
+      navigator
+        .getInstalledRelatedApps()
+        .then((apps) => {
+          if (Array.isArray(apps) && apps.length > 0) {
+            setStoredInstalledFlag(true);
+            setInstalled(true);
+            setShowModal(false);
+          }
+        })
+        .catch(() => {});
+    }
 
     const onBeforeInstall = (e) => {
       e.preventDefault();
       window.__fflInstallPrompt = e;
+      // Browser only fires beforeinstallprompt when the app is NOT currently installed
+      setStoredInstalledFlag(false);
+      setInstalled(false);
       setDeferredPrompt(e);
     };
 
     const onStoredPrompt = () => {
-      setDeferredPrompt(window.__fflInstallPrompt || null);
+      if (window.__fflInstallPrompt) {
+        setStoredInstalledFlag(false);
+        setInstalled(false);
+        setDeferredPrompt(window.__fflInstallPrompt);
+      }
     };
 
     const onInstalled = () => {
       window.__fflInstallPrompt = null;
       setDeferredPrompt(null);
+      setStoredInstalledFlag(true);
       setInstalled(true);
       setShowModal(false);
     };
+
+    // If an early prompt fired before React mounted, honor it
+    if (window.__fflInstallPrompt) {
+      setStoredInstalledFlag(false);
+      setInstalled(false);
+      setDeferredPrompt(window.__fflInstallPrompt);
+    }
 
     window.addEventListener('beforeinstallprompt', onBeforeInstall);
     window.addEventListener('ffl-install-prompt-ready', onStoredPrompt);
@@ -71,6 +141,21 @@ export function InstallAppButton() {
       window.removeEventListener('appinstalled', onInstalled);
     };
   }, []);
+
+  // Lock background scrolling and allow Escape to close when modal is open
+  useEffect(() => {
+    if (!showModal) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setShowModal(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [showModal]);
 
   if (installed) {
     return null;
@@ -85,6 +170,7 @@ export function InstallAppButton() {
         window.__fflInstallPrompt = null;
         setDeferredPrompt(null);
         if (choice?.outcome === 'accepted') {
+          setStoredInstalledFlag(true);
           setInstalled(true);
           setShowModal(false);
           return;
@@ -97,29 +183,21 @@ export function InstallAppButton() {
     setShowModal(true);
   }
 
-  return (
-    <>
-      <button
-        type="button"
-        onClick={handleClick}
-        aria-label="Install Focus League App"
-        title="Install App"
-        className="inline-flex items-center gap-1.5 rounded-xl border border-teal-400/40 bg-teal-500/15 hover:bg-teal-500/25 px-2.5 sm:px-3 py-1.5 text-xs font-bold text-teal-200 transition shrink-0 shadow-sm cursor-pointer"
-      >
-        <Download className="h-3.5 w-3.5 shrink-0" />
-        <span>Install</span>
-      </button>
-
-      {showModal && (
+  const modal = showModal
+    ? createPortal(
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-4"
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+          style={{
+            paddingTop: 'max(1rem, env(safe-area-inset-top))',
+            paddingBottom: 'max(1rem, env(safe-area-inset-bottom))',
+          }}
           onClick={() => setShowModal(false)}
           role="dialog"
           aria-modal="true"
           aria-labelledby="install-app-title"
         >
           <div
-            className="w-full max-w-sm rounded-3xl border border-[#097379]/50 bg-[#082038] shadow-2xl overflow-hidden"
+            className="w-full max-w-sm max-h-[85vh] overflow-y-auto rounded-3xl border border-[#097379]/50 bg-[#082038] shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}
@@ -128,12 +206,12 @@ export function InstallAppButton() {
                 type="button"
                 onClick={() => setShowModal(false)}
                 aria-label="Close install guide"
-                className="absolute right-4 top-4 rounded-full bg-white/5 hover:bg-white/15 p-1.5 text-slate-300 transition"
+                className="absolute right-4 top-4 rounded-full bg-white/10 hover:bg-white/20 p-1.5 text-slate-200 transition cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
 
-              <div className="flex items-center gap-3.5 pr-6">
+              <div className="flex items-center gap-3.5 pr-8">
                 <LeagueLogo size="md" />
                 <div>
                   <h3 id="install-app-title" className="text-base font-extrabold text-white leading-tight">
@@ -272,14 +350,30 @@ export function InstallAppButton() {
               <button
                 type="button"
                 onClick={() => setShowModal(false)}
-                className="w-full rounded-xl bg-teal-400 hover:bg-teal-300 py-2.5 text-xs font-bold text-[#082038] transition"
+                className="w-full rounded-xl bg-teal-400 hover:bg-teal-300 py-2.5 text-xs font-bold text-[#082038] transition cursor-pointer"
               >
                 Got it
               </button>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+        document.body
+      )
+    : null;
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={handleClick}
+        aria-label="Install Focus League App"
+        title="Install App"
+        className="inline-flex items-center gap-1.5 rounded-xl border border-teal-400/40 bg-teal-500/15 hover:bg-teal-500/25 px-2.5 sm:px-3 py-1.5 text-xs font-bold text-teal-200 transition shrink-0 shadow-sm cursor-pointer"
+      >
+        <Download className="h-3.5 w-3.5 shrink-0" />
+        <span>Install</span>
+      </button>
+      {modal}
     </>
   );
 }
