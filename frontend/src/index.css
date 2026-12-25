@@ -9,3 +9,52 @@
 .score-num {
   font-variant-numeric: tabular-nums;
 }
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@keyframes sponsor-marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+.sponsor-marquee-mask {
+  -webkit-mask-image: linear-gradient(to right, transparent, black 6%, black 94%, transparent);
+  mask-image: linear-gradient(to right, transparent, black 6%, black 94%, transparent);
+}
+
+.sponsor-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: sponsor-marquee var(--marquee-duration, 32s) linear infinite;
+  will-change: transform;
+}
+
+.sponsor-marquee-wrapper:hover .sponsor-marquee-track,
+.sponsor-marquee-wrapper:focus-within .sponsor-marquee-track {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sponsor-marquee-wrapper {
+    overflow-x: auto;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .sponsor-marquee-track {
+    animation: none;
+  }
+  .sponsor-marquee-dup {
+    display: none;
+  }
+}

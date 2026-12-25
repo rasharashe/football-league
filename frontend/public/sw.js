@@ -1,4 +1,4 @@
-const CACHE_NAME = 'focus-league-shell-v2';
+const CACHE_NAME = 'focus-league-shell-v3';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
