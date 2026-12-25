@@ -45,7 +45,19 @@ export function StandingsPage() {
             (m) => m.stage === 'SEMI_FINAL' || m.stage === 'THIRD_PLACE' || m.stage === 'FINAL'
           )
         );
-        setScorers(sc.filter((p) => p.goals > 0));
+        const filteredScorers = sc.filter((p) => p.goals > 0);
+        let rank = 0;
+        setScorers(
+          filteredScorers.map((p, idx) => {
+            const prev = filteredScorers[idx - 1];
+            const cards = (p.yellow_cards || 0) + (p.red_cards || 0);
+            const prevCards = prev ? (prev.yellow_cards || 0) + (prev.red_cards || 0) : -1;
+            if (idx === 0 || p.goals !== prev.goals || cards !== prevCards) {
+              rank = idx + 1;
+            }
+            return { ...p, rank };
+          })
+        );
       } catch (e) {
         console.error(e);
       } finally {
@@ -152,8 +164,8 @@ export function StandingsPage() {
                             <td className="py-3 pl-4 pr-2 font-extrabold text-slate-300 score-num">
                               <span
                                 className={`inline-flex h-6 w-6 items-center justify-center rounded-lg text-xs ${row.qualifies_semifinal
-                                    ? 'bg-teal-500/20 text-teal-300 ring-1 ring-teal-500/40'
-                                    : 'text-slate-400'
+                                  ? 'bg-teal-500/20 text-teal-300 ring-1 ring-teal-500/40'
+                                  : 'text-slate-400'
                                   }`}
                                 title={row.qualifies_semifinal ? 'Semi-Final Qualifier' : ''}
                               >
@@ -226,7 +238,7 @@ export function StandingsPage() {
             </section>
           )}
 
-          <div className="rounded-xl border border-slate-800/80 bg-slate-900/50 p-3.5 flex items-start gap-2.5 text-xs text-slate-400">
+          {/* <div className="rounded-xl border border-slate-800/80 bg-slate-900/50 p-3.5 flex items-start gap-2.5 text-xs text-slate-400">
             <Info className="h-4 w-4 text-teal-400 shrink-0 mt-0.5" />
             <div>
               <span className="font-semibold text-slate-200">Tie-Breaker Rules:</span>{' '}
@@ -234,7 +246,7 @@ export function StandingsPage() {
               <strong>Goals Scored (GF)</strong>, then <strong>Card Points</strong> (Yellow = <code>-1</code>, Red = <code>-3</code>), and finally by{' '}
               <strong>Total Number of Cards</strong> (fewest cards wins).
             </div>
-          </div>
+          </div> */}
         </>
       ) : (
         <div className="rounded-2xl border border-slate-800 bg-slate-900/80 overflow-hidden">
@@ -253,14 +265,42 @@ export function StandingsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/80">
-                {scorers.map((p, idx) => (
+                {scorers.map((p) => (
                   <tr key={p.player_id} className="hover:bg-slate-800/30">
-                    <td className="py-3 pl-4 pr-2 font-bold text-slate-400 score-num">{idx + 1}</td>
+                    <td
+                      className={`py-3 pl-4 pr-2 font-bold score-num ${
+                        p.rank === 1 ? 'text-amber-300' : 'text-slate-400'
+                      }`}
+                    >
+                      {p.rank}
+                    </td>
                     <td className="py-3 px-2 font-semibold text-white">
-                      {p.player_name}
-                      {p.jersey_number ? (
-                        <span className="ml-1.5 text-[11px] text-slate-400">#{p.jersey_number}</span>
-                      ) : null}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span>
+                          {p.player_name}
+                          {p.jersey_number ? (
+                            <span className="ml-1.5 text-[11px] text-slate-400">#{p.jersey_number}</span>
+                          ) : null}
+                        </span>
+                        {p.yellow_cards > 0 && (
+                          <span
+                            className="inline-flex items-center gap-0.5 text-[10px] font-bold text-amber-300"
+                            title={`${p.yellow_cards} Yellow Card${p.yellow_cards > 1 ? 's' : ''}`}
+                          >
+                            <span className="inline-block h-2.5 w-2 rounded-[1px] bg-amber-400" />
+                            {p.yellow_cards > 1 ? p.yellow_cards : ''}
+                          </span>
+                        )}
+                        {p.red_cards > 0 && (
+                          <span
+                            className="inline-flex items-center gap-0.5 text-[10px] font-bold text-rose-400"
+                            title={`${p.red_cards} Red Card${p.red_cards > 1 ? 's' : ''}`}
+                          >
+                            <span className="inline-block h-2.5 w-2 rounded-[1px] bg-rose-500" />
+                            {p.red_cards > 1 ? p.red_cards : ''}
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="py-3 px-2 text-slate-300">
                       <Link to={`/teams/${p.team_id}`} className="hover:text-teal-300">

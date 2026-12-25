@@ -48,7 +48,19 @@ export function HomePage() {
             setActiveGroupIdx(liveIdx);
           }
         }
-        setScorers(sc.filter((p) => p.goals > 0));
+        const filteredScorers = sc.filter((p) => p.goals > 0);
+        let rank = 0;
+        setScorers(
+          filteredScorers.map((p, idx) => {
+            const prev = filteredScorers[idx - 1];
+            const cards = (p.yellow_cards || 0) + (p.red_cards || 0);
+            const prevCards = prev ? (prev.yellow_cards || 0) + (prev.red_cards || 0) : -1;
+            if (idx === 0 || p.goals !== prev.goals || cards !== prevCards) {
+              rank = idx + 1;
+            }
+            return { ...p, rank };
+          })
+        );
       } catch (e) {
         console.error(e);
       } finally {
@@ -321,7 +333,7 @@ export function HomePage() {
               </p>
             ) : (
               <div className="space-y-2">
-                {scorers.slice(0, 5).map((player, idx) => (
+                {scorers.slice(0, 5).map((player) => (
                   <Link
                     key={player.player_id}
                     to={`/teams/${player.team_id}`}
@@ -329,12 +341,12 @@ export function HomePage() {
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <span
-                        className={`h-6 w-6 rounded-lg flex items-center justify-center text-xs font-extrabold shrink-0 ${idx === 0
+                        className={`h-6 w-6 rounded-lg flex items-center justify-center text-xs font-extrabold shrink-0 ${player.rank === 1
                             ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40'
                             : 'bg-slate-800 text-slate-300'
                           }`}
                       >
-                        {idx + 1}
+                        {player.rank}
                       </span>
                       <div className="min-w-0">
                         <div className="text-xs font-bold text-white truncate">
