@@ -10,6 +10,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { LeagueLogo } from './ClubCrest';
+import { sendTelemetryPing } from '../api';
 
 const INSTALLED_STORAGE_KEY = 'ffl_pwa_installed';
 
@@ -173,6 +174,7 @@ export function InstallAppButton() {
           setStoredInstalledFlag(true);
           setInstalled(true);
           setShowModal(false);
+          sendTelemetryPing('installed');
           return;
         }
       } catch {

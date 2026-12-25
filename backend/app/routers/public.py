@@ -13,8 +13,9 @@ from ..helpers import (
     serialize_match,
     serialize_team,
 )
-from ..models import Match, MatchEvent, Season, Sponsor, Team, TeamPlayer
+from ..models import AppClient, Match, MatchEvent, Season, Sponsor, Team, TeamPlayer, utc_now
 from ..schemas import (
+    ClientPingIn,
     GroupStandingsOut,
     MatchOut,
     SeasonOut,
@@ -225,3 +226,43 @@ def list_season_sponsors(season_id: int, db: Session = Depends(get_db)):
         .order_by(Sponsor.display_order.asc(), Sponsor.id.asc())
         .all()
     )
+
+
+@router.post("/telemetry/ping")
+def telemetry_ping(payload: ClientPingIn, db: Session = Depends(get_db)):
+    cleaned_id = payload.client_id.strip()[:100]
+    if not cleaned_id:
+        raise HTTPException(status_code=400, detail="client_id is required")
+
+    now = utc_now()
+    installed_now = payload.mode == "installed" or payload.event == "installed"
+    client = db.query(AppClient).filter(AppClient.client_id == cleaned_id).first()
+
+    if client is None:
+        client = AppClient(
+            client_id=cleaned_id,
+            mode="installed" if installed_now else payload.mode,
+            platform=payload.platform,
+            is_installed=installed_now,
+            installed_at=now if installed_now else None,
+            first_seen_at=now,
+            last_seen_at=now,
+            visit_count=1,
+        )
+        db.add(client)
+    else:
+        client.last_seen_at = now
+        if payload.platform != "other" or client.platform == "other":
+            client.platform = payload.platform
+        if installed_now:
+            client.is_installed = True
+            client.mode = "installed"
+            if client.installed_at is None:
+                client.installed_at = now
+        elif not client.is_installed:
+            client.mode = payload.mode
+        if payload.event == "visit":
+            client.visit_count = (client.visit_count or 0) + 1
+
+    db.commit()
+    return {"ok": True}

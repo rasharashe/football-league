@@ -1214,3 +1214,48 @@ def test_knockout_flow_shootout_and_matchday_operator_progression(client: TestCl
     )
     season_ids = [s["id"] for s in client.get("/api/v1/seasons").json()]
     assert inactive_season["id"] not in season_ids
+
+
+def test_telemetry_ping_and_admin_app_stats(client):
+    admin_headers = get_admin_headers(client)
+    # Requires admin auth
+    assert client.get("/api/v1/admin/app-stats").status_code == 401
+
+    # Browser visit from Android
+    res1 = client.post(
+        "/api/v1/telemetry/ping",
+        json={"client_id": "dev-android-1", "mode": "browser", "platform": "android", "event": "visit"},
+    )
+    assert res1.status_code == 200
+
+    # Same Android device installs the app
+    res2 = client.post(
+        "/api/v1/telemetry/ping",
+        json={"client_id": "dev-android-1", "mode": "installed", "platform": "android", "event": "installed"},
+    )
+    assert res2.status_code == 200
+
+    # Browser visit from iOS
+    res3 = client.post(
+        "/api/v1/telemetry/ping",
+        json={"client_id": "dev-ios-1", "mode": "browser", "platform": "ios", "event": "visit"},
+    )
+    assert res3.status_code == 200
+
+    # Installed visit from iOS Home Screen
+    res4 = client.post(
+        "/api/v1/telemetry/ping",
+        json={"client_id": "dev-ios-pwa-1", "mode": "installed", "platform": "ios", "event": "visit"},
+    )
+    assert res4.status_code == 200
+
+    stats = client.get("/api/v1/admin/app-stats", headers=admin_headers)
+    assert stats.status_code == 200
+    data = stats.json()
+    assert data["total_unique_users"] == 3
+    assert data["installed_users"] == 2
+    assert data["browser_only_users"] == 1
+    assert data["active_today"] == 3
+    assert data["installed_android"] == 1
+    assert data["installed_ios"] == 1
+    assert data["browser_ios"] == 1

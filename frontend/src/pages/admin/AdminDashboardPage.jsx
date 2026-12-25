@@ -6,13 +6,16 @@ import {
   Check,
   Download,
   FileSpreadsheet,
+  Globe,
   KeyRound,
   LogOut,
   Pencil,
   Plus,
+  RefreshCw,
   Search,
   Settings,
   ShieldCheck,
+  Smartphone,
   Sparkles,
   Trash2,
   Trophy,
@@ -135,6 +138,7 @@ export function AdminDashboardPage() {
 
   // Users / Matchday Operators management state
   const [usersList, setUsersList] = useState([]);
+  const [appStats, setAppStats] = useState(null);
   const [newUserForm, setNewUserForm] = useState({
     username: '',
     password: '',
@@ -154,15 +158,19 @@ export function AdminDashboardPage() {
   const loadAdminData = useCallback(async () => {
     if (!adminUser || adminUser.role !== 'ADMIN') return;
     try {
-      const [gp, online, ul] = await Promise.all([
+      const [gp, online, ul, stats] = await Promise.all([
         api.get('/api/v1/admin/players'),
         api.get('/api/v1/admin/live-users').catch(() => null),
         api.get('/api/v1/admin/users').catch(() => []),
+        api.get('/api/v1/admin/app-stats').catch(() => null),
       ]);
       setGlobalPlayers(gp);
       setUsersList(ul);
       if (online) {
         setLiveUsers(online);
+      }
+      if (stats) {
+        setAppStats(stats);
       }
 
       if (!selectedSeasonId) {
@@ -889,6 +897,78 @@ export function AdminDashboardPage() {
       {errorMsg && (
         <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-300">
           {errorMsg}
+        </div>
+      )}
+
+      {/* App & Browser Audience Stats */}
+      {appStats && (
+        <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-3.5 sm:p-4">
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <div className="flex items-center gap-2">
+              <Smartphone className="h-4 w-4 text-teal-400" />
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300">
+                App Installs &amp; Browser Visitors
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={loadAdminData}
+              className="inline-flex items-center gap-1 rounded-lg bg-slate-800 hover:bg-slate-700 px-2.5 py-1 text-[11px] font-semibold text-slate-300 transition cursor-pointer"
+              title="Refresh stats"
+            >
+              <RefreshCw className="h-3 w-3" /> Refresh
+            </button>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div className="rounded-xl border border-teal-500/30 bg-teal-500/10 p-3">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-teal-300">
+                <span>Installed App</span>
+                <Download className="h-3.5 w-3.5" />
+              </div>
+              <div className="mt-1 text-2xl font-extrabold text-white">{appStats.installed_users}</div>
+              <div className="mt-1 text-[10px] text-teal-200/80">
+                Android {appStats.installed_android} • iOS {appStats.installed_ios}
+                {appStats.installed_desktop > 0 ? ` • PC ${appStats.installed_desktop}` : ''}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 p-3">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-sky-300">
+                <span>Browser Only</span>
+                <Globe className="h-3.5 w-3.5" />
+              </div>
+              <div className="mt-1 text-2xl font-extrabold text-white">{appStats.browser_only_users}</div>
+              <div className="mt-1 text-[10px] text-sky-200/80">
+                Android {appStats.browser_android} • iOS {appStats.browser_ios}
+                {appStats.browser_desktop > 0 ? ` • PC ${appStats.browser_desktop}` : ''}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-700/80 bg-slate-800/60 p-3">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-slate-300">
+                <span>Total Devices</span>
+                <Users className="h-3.5 w-3.5" />
+              </div>
+              <div className="mt-1 text-2xl font-extrabold text-white">{appStats.total_unique_users}</div>
+              <div className="mt-1 text-[10px] text-slate-400">
+                Unique anonymous IDs
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-emerald-300">
+                <span>Active (24h)</span>
+                <Sparkles className="h-3.5 w-3.5" />
+              </div>
+              <div className="mt-1 text-2xl font-extrabold text-white">{appStats.active_today}</div>
+              <div className="mt-1 text-[10px] text-emerald-200/80">
+                {liveUsers ? `${liveUsers.online_users} online right now` : 'Seen in last 24h'}
+              </div>
+            </div>
+          </div>
+          <p className="mt-2.5 text-[10px] text-slate-500">
+            Note: On iPhone (Safari), the Home Screen app uses separate storage from Safari, so an iOS user who visits in Safari and then opens the installed app counts once in each until Safari is unused.
+          </p>
         </div>
       )}
 

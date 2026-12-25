@@ -408,3 +408,23 @@ class AdminUserOut(BaseModel):
     is_active: bool
     created_at: datetime
     model_config = ConfigDict(from_attributes=True)
+
+
+class ClientPingIn(BaseModel):
+    client_id: str = Field(..., min_length=1, max_length=100)
+    mode: Literal["browser", "installed"] = "browser"
+    platform: Literal["android", "ios", "desktop", "other"] = "other"
+    event: Literal["visit", "installed"] = "visit"
+
+
+class ClientStatsOut(BaseModel):
+    total_unique_users: int
+    installed_users: int
+    browser_only_users: int
+    active_today: int
+    installed_android: int
+    installed_ios: int
+    installed_desktop: int
+    browser_android: int
+    browser_ios: int
+    browser_desktop: int

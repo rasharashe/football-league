@@ -93,6 +93,52 @@ export function getClientId() {
   }
 }
 
+export function detectClientMode() {
+  try {
+    if (window.navigator?.standalone === true) return 'installed';
+    const modes = ['standalone', 'fullscreen', 'minimal-ui'];
+    if (modes.some((m) => window.matchMedia?.(`(display-mode: ${m})`).matches)) {
+      return 'installed';
+    }
+  } catch {
+    // ignore
+  }
+  return 'browser';
+}
+
+export function detectClientPlatform() {
+  try {
+    const ua = navigator.userAgent || '';
+    const isIOS =
+      /iphone|ipad|ipod/i.test(ua) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (isIOS) return 'ios';
+    if (/android/i.test(ua)) return 'android';
+    return 'desktop';
+  } catch {
+    return 'other';
+  }
+}
+
+export function sendTelemetryPing(event = 'visit') {
+  try {
+    const payload = JSON.stringify({
+      client_id: getClientId(),
+      mode: event === 'installed' ? 'installed' : detectClientMode(),
+      platform: detectClientPlatform(),
+      event,
+    });
+    fetch(`${API_BASE}/api/v1/telemetry/ping`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: payload,
+      keepalive: true,
+    }).catch(() => {});
+  } catch {
+    // best-effort telemetry
+  }
+}
+
 export function createLiveSocket(onMessage, onStatusChange, options = {}) {
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   const baseHost = API_BASE

@@ -197,3 +197,17 @@ class UploadedFile(Base):
     content_type = Column(String(100), nullable=False, default="image/jpeg")
     data = Column(LargeBinary, nullable=False)
     created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class AppClient(Base):
+    __tablename__ = "app_clients"
+
+    id = Column(Integer, primary_key=True, index=True)
+    client_id = Column(String(100), unique=True, nullable=False, index=True)
+    mode = Column(String(20), nullable=False, default="browser")  # browser | installed
+    platform = Column(String(20), nullable=False, default="other")  # android | ios | desktop | other
+    is_installed = Column(Boolean, nullable=False, default=False)
+    installed_at = Column(DateTime(timezone=True), nullable=True)
+    first_seen_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    last_seen_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    visit_count = Column(Integer, nullable=False, default=1)

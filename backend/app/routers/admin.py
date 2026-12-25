@@ -36,6 +36,7 @@ from ..helpers import (
 )
 from ..models import (
     AdminUser,
+    AppClient,
     Match,
     MatchEvent,
     Player,
@@ -53,6 +54,7 @@ from ..schemas import (
     AutoScheduleRequest,
     BulkImportResult,
     CarryOverTeamsRequest,
+    ClientStatsOut,
     GenerateFinalRequest,
     GlobalPlayerCreate,
     GlobalPlayerOut,
@@ -341,6 +343,60 @@ def _copy_teams_between_seasons(
 @router.get("/live-users")
 def get_live_users():
     return manager.get_online_stats()
+
+
+@router.get("/app-stats", response_model=ClientStatsOut)
+def get_app_stats(db: Session = Depends(get_db)):
+    clients = db.query(AppClient).all()
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
+
+    installed_users = 0
+    browser_only_users = 0
+    active_today = 0
+    installed_android = 0
+    installed_ios = 0
+    installed_desktop = 0
+    browser_android = 0
+    browser_ios = 0
+    browser_desktop = 0
+
+    for c in clients:
+        last_seen = c.last_seen_at
+        if last_seen is not None:
+            if last_seen.tzinfo is None:
+                last_seen = last_seen.replace(tzinfo=timezone.utc)
+            if last_seen >= cutoff:
+                active_today += 1
+
+        if c.is_installed:
+            installed_users += 1
+            if c.platform == "android":
+                installed_android += 1
+            elif c.platform == "ios":
+                installed_ios += 1
+            elif c.platform == "desktop":
+                installed_desktop += 1
+        else:
+            browser_only_users += 1
+            if c.platform == "android":
+                browser_android += 1
+            elif c.platform == "ios":
+                browser_ios += 1
+            elif c.platform == "desktop":
+                browser_desktop += 1
+
+    return ClientStatsOut(
+        total_unique_users=len(clients),
+        installed_users=installed_users,
+        browser_only_users=browser_only_users,
+        active_today=active_today,
+        installed_android=installed_android,
+        installed_ios=installed_ios,
+        installed_desktop=installed_desktop,
+        browser_android=browser_android,
+        browser_ios=browser_ios,
+        browser_desktop=browser_desktop,
+    )
 
 
 # ---------- Users / Matchday Operators (Full Admin Only) ----------

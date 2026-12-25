@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { api, createLiveSocket, getToken, setToken } from '../api';
+import { api, createLiveSocket, getToken, sendTelemetryPing, setToken } from '../api';
 
 const LeagueContext = createContext(null);
 
@@ -60,6 +60,14 @@ export function LeagueProvider({ children }) {
   useEffect(() => {
     loadSeasons();
     checkAuth();
+    sendTelemetryPing('visit');
+    const onAppInstalled = () => {
+      sendTelemetryPing('installed');
+    };
+    window.addEventListener('appinstalled', onAppInstalled);
+    return () => {
+      window.removeEventListener('appinstalled', onAppInstalled);
+    };
   }, [loadSeasons, checkAuth]);
 
   useEffect(() => {
