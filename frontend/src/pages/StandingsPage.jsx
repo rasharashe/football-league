@@ -80,18 +80,16 @@ export function StandingsPage() {
           <button
             type="button"
             onClick={() => switchTab('table')}
-            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
-              tab === 'table' ? 'bg-teal-400 text-[#082038]' : 'text-slate-300 hover:text-white'
-            }`}
+            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${tab === 'table' ? 'bg-teal-400 text-[#082038]' : 'text-slate-300 hover:text-white'
+              }`}
           >
             Group Tables
           </button>
           <button
             type="button"
             onClick={() => switchTab('scorers')}
-            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
-              tab === 'scorers' ? 'bg-teal-400 text-[#082038]' : 'text-slate-300 hover:text-white'
-            }`}
+            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${tab === 'scorers' ? 'bg-teal-400 text-[#082038]' : 'text-slate-300 hover:text-white'
+              }`}
           >
             Top Scorers
           </button>
@@ -127,9 +125,9 @@ export function StandingsPage() {
                     <h3 className="text-xs font-extrabold uppercase tracking-widest text-teal-300">
                       {group.group_name}
                     </h3>
-                    <span className="text-[11px] text-slate-300">
+                    {/* <span className="text-[11px] text-slate-300">
                       Top 2 → Semi-Finals
-                    </span>
+                    </span> */}
                   </div>
 
                   <div className="overflow-x-auto">
@@ -153,11 +151,10 @@ export function StandingsPage() {
                           <tr key={row.team_id} className="hover:bg-slate-800/30 transition">
                             <td className="py-3 pl-4 pr-2 font-extrabold text-slate-300 score-num">
                               <span
-                                className={`inline-flex h-6 w-6 items-center justify-center rounded-lg text-xs ${
-                                  row.qualifies_semifinal
+                                className={`inline-flex h-6 w-6 items-center justify-center rounded-lg text-xs ${row.qualifies_semifinal
                                     ? 'bg-teal-500/20 text-teal-300 ring-1 ring-teal-500/40'
                                     : 'text-slate-400'
-                                }`}
+                                  }`}
                                 title={row.qualifies_semifinal ? 'Semi-Final Qualifier' : ''}
                               >
                                 {row.position}

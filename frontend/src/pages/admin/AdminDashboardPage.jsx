@@ -702,8 +702,8 @@ export function AdminDashboardPage() {
         copyFromSeasonId === 'none'
           ? null
           : copyFromSeasonId
-          ? Number(copyFromSeasonId)
-          : selectedSeasonId || null;
+            ? Number(copyFromSeasonId)
+            : selectedSeasonId || null;
       const created = await api.post('/api/v1/admin/seasons', {
         name: newSeasonName.trim(),
         league_name: selectedSeason?.league_name || 'Focus Football League',
@@ -981,11 +981,10 @@ export function AdminDashboardPage() {
               key={t.key}
               type="button"
               onClick={() => setTab(t.key)}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold whitespace-nowrap transition ${
-                tab === t.key
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold whitespace-nowrap transition ${tab === t.key
                   ? 'bg-emerald-500 text-slate-950'
                   : 'bg-slate-900 border border-slate-800 text-slate-300 hover:bg-slate-800'
-              }`}
+                }`}
             >
               <Icon className="h-4 w-4" />
               {t.label}
@@ -1240,8 +1239,8 @@ export function AdminDashboardPage() {
                         {allGroupFullTime
                           ? 'All group matches are Full Time. Auto-pair Group A #1 vs Group B #2 and Group B #1 vs Group A #2.'
                           : groupMatches.length === 0
-                          ? 'Create group stage matches first.'
-                          : `Group stage progress: ${completedGroups}/${groupMatches.length} matches Full Time. Finish all group matches to unlock Semi-Finals.`}
+                            ? 'Create group stage matches first.'
+                            : `Group stage progress: ${completedGroups}/${groupMatches.length} matches Full Time. Finish all group matches to unlock Semi-Finals.`}
                       </div>
                     </div>
                     {canGenerateSemi && (
@@ -1268,8 +1267,8 @@ export function AdminDashboardPage() {
                               ? 'Both Semi-Finals are Full Time with winners decided. Ready to generate the 3rd Place Match & Final!'
                               : 'Both Semi-Finals are Full Time with winners decided. Ready to generate the Final!'
                             : allSemiFullTime && unresolvedSfs.length > 0
-                            ? `Record the penalty shootout result or select a toss winner for drawn Semi-Final (${unresolvedSfs.map((m) => `Match ${m.match_number ?? m.matchday}`).join(', ')}) before generating the Final.`
-                            : `Semi-Finals completed: ${semiFinals.slice(0, 2).filter((m) => m.status === 'FULL_TIME').length}/2.`}
+                              ? `Record the penalty shootout result or select a toss winner for drawn Semi-Final (${unresolvedSfs.map((m) => `Match ${m.match_number ?? m.matchday}`).join(', ')}) before generating the Final.`
+                              : `Semi-Finals completed: ${semiFinals.slice(0, 2).filter((m) => m.status === 'FULL_TIME').length}/2.`}
                         </div>
                       </div>
                       {thirdPlaceMatches.length === 0 && (
@@ -2351,11 +2350,10 @@ export function AdminDashboardPage() {
                         {gp.assignments.map((a) => (
                           <span
                             key={`${a.season_id}-${a.team_id}`}
-                            className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium ${
-                              a.season_id === selectedSeasonId
+                            className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium ${a.season_id === selectedSeasonId
                                 ? 'bg-teal-500/15 text-teal-200 ring-1 ring-teal-500/30'
                                 : 'bg-slate-950 text-slate-300 border border-slate-800'
-                            }`}
+                              }`}
                           >
                             <strong>{a.season_name}:</strong> {a.team_name}
                             {a.goals > 0 ? ` • ⚽ ${a.goals}` : ''}
@@ -2514,7 +2512,7 @@ export function AdminDashboardPage() {
                     <span className="text-xs font-extrabold uppercase tracking-widest text-teal-300">
                       {group.group_name}
                     </span>
-                    <span className="text-[11px] text-slate-300">Top 2 → Semi-Finals</span>
+                    {/* <span className="text-[11px] text-slate-300">Top 2 → Semi-Finals</span> */}
                   </div>
                   <div className="p-3 overflow-x-auto">
                     <table className="w-full text-xs">
@@ -2537,11 +2535,10 @@ export function AdminDashboardPage() {
                           <tr key={r.team_id}>
                             <td className="py-2 font-bold text-slate-400">
                               <span
-                                className={`inline-flex h-5 w-5 items-center justify-center rounded text-[11px] ${
-                                  r.qualifies_semifinal
+                                className={`inline-flex h-5 w-5 items-center justify-center rounded text-[11px] ${r.qualifies_semifinal
                                     ? 'bg-teal-500/20 text-teal-300 ring-1 ring-teal-500/40'
                                     : 'text-slate-400'
-                                }`}
+                                  }`}
                               >
                                 {r.position}
                               </span>
@@ -2735,20 +2732,18 @@ export function AdminDashboardPage() {
                         </span>
                       )}
                       <span
-                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
-                          u.role === 'ADMIN'
+                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${u.role === 'ADMIN'
                             ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30'
                             : 'bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/30'
-                        }`}
+                          }`}
                       >
                         {u.role === 'ADMIN' ? 'Full Admin' : 'Matchday Operator'}
                       </span>
                       <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                          u.is_active
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${u.is_active
                             ? 'bg-teal-500/15 text-teal-300'
                             : 'bg-rose-500/15 text-rose-300'
-                        }`}
+                          }`}
                       >
                         {u.is_active ? 'Active' : 'Disabled'}
                       </span>
@@ -2767,11 +2762,10 @@ export function AdminDashboardPage() {
                           <button
                             type="button"
                             onClick={() => handleToggleUserActive(u)}
-                            className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold ${
-                              u.is_active
+                            className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold ${u.is_active
                                 ? 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-300'
                                 : 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300'
-                            }`}
+                              }`}
                           >
                             {u.is_active ? 'Disable' : 'Enable'}
                           </button>

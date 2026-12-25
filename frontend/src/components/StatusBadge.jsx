@@ -33,7 +33,7 @@ export function StatusBadge({ status, kickoffAt, timeTba = false }) {
   const timeLabel = timeTba
     ? 'Time TBA'
     : kickoffAt
-    ? new Date(kickoffAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    ? new Date(kickoffAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true })
     : 'Scheduled';
   return (
     <span className="inline-flex items-center rounded-full bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-300 ring-1 ring-slate-700">

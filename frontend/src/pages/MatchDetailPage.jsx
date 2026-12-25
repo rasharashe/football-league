@@ -147,6 +147,7 @@ export function MatchDetailPage() {
                 : new Date(match.kickoff_at).toLocaleString([], {
                     dateStyle: 'medium',
                     timeStyle: 'short',
+                    hour12: true,
                   })}
             </span>
             <span className="inline-flex items-center gap-1">
