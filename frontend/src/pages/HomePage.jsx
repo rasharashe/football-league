@@ -212,11 +212,10 @@ export function HomePage() {
                               setActiveGroupIdx(idx);
                               userPickedGroupRef.current = true;
                             }}
-                            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-bold transition ${
-                              (activeGroupIdx === idx || (!groupedStandings[activeGroupIdx] && idx === 0))
+                            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-bold transition ${(activeGroupIdx === idx || (!groupedStandings[activeGroupIdx] && idx === 0))
                                 ? 'bg-teal-400 text-[#082038]'
                                 : 'text-slate-300 hover:text-white'
-                            }`}
+                              }`}
                           >
                             {hasLive && (
                               <span className="h-1.5 w-1.5 rounded-full bg-rose-500 animate-pulse" />
@@ -240,7 +239,7 @@ export function HomePage() {
                 <table className="w-full text-xs">
                   <thead>
                     <tr className="border-b border-slate-800 text-slate-400 text-left">
-                      <th className="py-2 pr-2">#</th>
+                      <th className="py-2 pl-2 pr-2">#</th>
                       <th className="py-2 pr-2">Team ({currentGroup.group_name})</th>
                       <th className="py-2 px-1.5 text-center">P</th>
                       <th className="py-2 px-1.5 text-center">W</th>
@@ -253,13 +252,12 @@ export function HomePage() {
                   <tbody className="divide-y divide-slate-800/70">
                     {currentGroup.rows.map((row) => (
                       <tr key={row.team_id} className="hover:bg-slate-800/30">
-                        <td className="py-2.5 pr-2 font-bold text-slate-400">
+                        <td className="py-2.5 pl-2 pr-2 font-bold text-slate-400">
                           <span
-                            className={`inline-flex h-5 w-5 items-center justify-center rounded text-[11px] ${
-                              row.qualifies_semifinal
-                                ? 'bg-teal-500/20 text-teal-300 ring-1 ring-teal-500/40'
+                            className={`inline-flex h-5 w-5 items-center justify-center rounded text-[11px] ${row.qualifies_semifinal
+                                ? 'bg-teal-500/20 text-teal-300 ring-1 ring-inset ring-teal-500/40'
                                 : 'text-slate-400'
-                            }`}
+                              }`}
                           >
                             {row.position}
                           </span>
@@ -331,11 +329,10 @@ export function HomePage() {
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <span
-                        className={`h-6 w-6 rounded-lg flex items-center justify-center text-xs font-extrabold shrink-0 ${
-                          idx === 0
+                        className={`h-6 w-6 rounded-lg flex items-center justify-center text-xs font-extrabold shrink-0 ${idx === 0
                             ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40'
                             : 'bg-slate-800 text-slate-300'
-                        }`}
+                          }`}
                       >
                         {idx + 1}
                       </span>
